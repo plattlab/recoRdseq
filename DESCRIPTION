@@ -1,0 +1,17 @@
+Package: recoRdseq
+Type: Package
+Version: 0.2
+Date: 2020-04-17
+Title: Record-seq secondary analysis of data
+Author: Tanmay Tanna, Michal Okoniewski
+Maintainer: Tanmay Tanna  <ttanna@ethz.ch>
+Depends: R (>= 3.5.0), ggplot2, VennDiagram,  pheatmap, ggfortify, cluster, DESeq2, edgeR, readr, readxl, reshape2, gplots, RColorBrewer, umap
+biocViews:
+Suggests: baySeq
+Imports: ggplot2, VennDiagram,  pheatmap, ggfortify, cluster, DESeq2, edgeR,  readr, readxl, reshape2, gplots, RColorBrewer, umap
+Description: The package includes a toolbox of functions 
+  used for the secondary analysis of Record-seq data.
+License: GPL (>= 2)
+URL: https://github.com/plattlab/Transcriptional-Recording/tree/master/recoRdseq
+BugReports: 
+RoxygenNote: 7.1.0

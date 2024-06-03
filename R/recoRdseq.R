@@ -14,7 +14,9 @@ x <-
     "RColorBrewer",
     "umap",
     "patchwork",
-    "SummarizedExperiment"
+    "SummarizedExperiment",
+    "dplyr",
+    "ggpubr"
   )
 invisible(suppressMessages(lapply(x, require, character.only = TRUE)))
 
@@ -493,6 +495,52 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
   }
 }
 
+
+.wilcoxon_test <- function(data, metadata, group) {
+    # Ensure metadata is in the right format
+    if (!is.data.frame(metadata) || !group %in% colnames(metadata)) {
+        stop("Metadata must be a data frame with a valid group column.")
+    }
+    
+    # Extract group information
+    group_info <- metadata %>% select(!!sym(group))
+    group_levels <- unique(group_info[[group]])
+    
+    if (length(group_levels) != 2) {
+        stop("The group column must have exactly two unique values.")
+    }
+    
+    # Get the indices of samples belonging to each group
+    group1_indices <- which(group_info[[group]] == group_levels[1])
+    group2_indices <- which(group_info[[group]] == group_levels[2])
+    
+    # Calculate means for log2 fold change
+    mean_group1 <- rowMeans(data[, group1_indices])
+    mean_group2 <- rowMeans(data[, group2_indices])
+    
+    # Calculate log2 fold change
+    log2_fold_change <- log2(mean_group2 + 1) - log2(mean_group1 + 1)
+    
+    # Perform Wilcoxon rank-sum test for each gene
+    wilcoxon_results <- apply(data, 1, function(gene_counts) {
+        group1_counts <- gene_counts[group1_indices]
+        group2_counts <- gene_counts[group2_indices]
+        wilcox.test(group1_counts, group2_counts)$p.value
+    })
+    
+    # Adjust p-values using the BH method
+    adjusted_p_values <- p.adjust(wilcoxon_results, method = "BH")
+    
+    # Create a data frame with the results
+    results_df <- data.frame(
+        gene = rownames(data),
+        p.val= wilcoxon_results,
+        padj = adjusted_p_values,
+        log2FoldChange = log2_fold_change
+    )
+    
+    return(results_df)
+}
 
 #' Filter top DE genes based on output of recoRdseq.DE function
 #'

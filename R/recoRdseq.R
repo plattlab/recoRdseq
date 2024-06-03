@@ -501,6 +501,8 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     if (!is.data.frame(metadata) || !group %in% colnames(metadata)) {
         stop("Metadata must be a data frame with a valid group column.")
     }
+
+    data <- recoRdseq.transform(data, metadata, transformation = "sizeFactorNorm")
     
     # Extract group information
     group_info <- metadata %>% select(!!sym(group))
@@ -519,14 +521,33 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     mean_group2 <- rowMeans(data[, group2_indices])
     
     # Calculate log2 fold change
-    log2_fold_change <- log2(mean_group2 + 1) - log2(mean_group1 + 1)
+    log2_fold_change <- log2(mean_group2 + 0.5) - log2(mean_group1 + 0.5)
+    
+    # Calculate number of zeros in each group
+    zero_counts_group1 <- rowSums(data[, group1_indices] == 0)
+    zero_counts_group2 <- rowSums(data[, group2_indices] == 0)
+    
+    # Determine the group with more zeros
+    more_zeros_group <- ifelse(rowMeans(zero_counts_group1) > rowMeans(zero_counts_group2), "group1", "group2")
     
     # Perform Wilcoxon rank-sum test for each gene
-    wilcoxon_results <- apply(data, 1, function(gene_counts) {
+    wilcoxon_results <- apply(data, 1, function(gene_counts, row) {
         group1_counts <- gene_counts[group1_indices]
         group2_counts <- gene_counts[group2_indices]
-        wilcox.test(group1_counts, group2_counts)$p.value
-    })
+        
+        # Check if gene has more zeros in the group with more zeroes
+        if (more_zeros_group[row] == "group1" && any(mean_group1[row] == 0)) {
+            if (mean_group2[row] <= quantile(mean_group2, 0.25)) {
+                return(NA)
+            }
+        } else if (more_zeros_group[row] == "group2" && any(mean_group2[row] == 0)) {
+            if (mean_group1[row] <= quantile(mean_group1, 0.25)) {
+                return(NA)
+            }
+        }
+        
+        suppressWarnings(wilcox.test(group1_counts, group2_counts)$p.value)
+    }, row = seq_len(nrow(data)))
     
     # Adjust p-values using the BH method
     adjusted_p_values <- p.adjust(wilcoxon_results, method = "BH")
@@ -534,13 +555,14 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     # Create a data frame with the results
     results_df <- data.frame(
         gene = rownames(data),
-        p.val= wilcoxon_results,
+        p.val = wilcoxon_results,
         padj = adjusted_p_values,
         log2FoldChange = log2_fold_change
     )
     
     return(results_df)
 }
+
 
 #' Filter top DE genes based on output of recoRdseq.DE function
 #'

@@ -16,7 +16,8 @@ x <-
     "patchwork",
     "SummarizedExperiment",
     "dplyr",
-    "ggpubr"
+    "ggpubr",
+    "matrixStats"
   )
 invisible(suppressMessages(lapply(x, require, character.only = TRUE)))
 
@@ -152,15 +153,15 @@ zscorestandardize <- function(x, method = "mean")
 #' @return A SummarizedExperiment object containing genome counts as assays, metadata as row metadata, and optionally summary statistics as column data and plasmid counts as another assay.
 #' @import SummarizedExperiment
 #' @export
-createSummarizedExperiment <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NULL) {
+rec <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NULL) {
   # Read genome counts data
-  rec <- as.data.frame(read.table(genomeCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
+  recc <- as.data.frame(read.table(genomeCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
   
   # Read metadata
   recd <- as.data.frame(read.table(metaData, header = TRUE, row.names = 1))
   
   # Initialize the assays list with genome counts
-  assays_list <- list(genomeCounts = as.matrix(rec))
+  assays_list <- list(genomeCounts = as.matrix(recc))
   
   # Read and process summary statistics if provided
   if (!is.null(summaryStats)) {
@@ -517,11 +518,14 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     group2_indices <- which(group_info[[group]] == group_levels[2])
     
     # Calculate means for log2 fold change
-    mean_group1 <- rowMeans(data[, group1_indices])
-    mean_group2 <- rowMeans(data[, group2_indices])
+    median_group1 <- rowMedians(as.matrix(data[, group1_indices]))
+    median_group2 <- rowMedians(as.matrix(data[, group2_indices]))
+
+    mean_group1 <- rowMeans(as.matrix(data[, group1_indices]))
+    mean_group2 <- rowMeans(as.matrix(data[, group2_indices]))
     
     # Calculate log2 fold change
-    log2_fold_change <- log2(mean_group2 + 0.5) - log2(mean_group1 + 0.5)
+    log2_fold_change <- log2(median_group2 + 0.5) - log2(median_group1 + 0.5)
     
     # Calculate number of zeros in each group
     zero_counts_group1 <- rowSums(data[, group1_indices] == 0)
@@ -534,11 +538,11 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
 
     for(row in rownames(data)){
       if (more_zeros_group[row] == "group1" && any(mean_group1[row] == 0)) {
-            if (mean_group2[row] <= quantile(mean_group2, 0.25)) {
+            if (median_group2[row] <= quantile(median_group2, 0.25)) {
                skip <- c(skip, row)
             }
         } else if (more_zeros_group[row] == "group2" && any(mean_group2[row] == 0)) {
-            if (mean_group1[row] <= quantile(mean_group1, 0.25)) {
+            if (median_group1[row] <= quantile(median_group1, 0.25)) {
               skip <- c(skip, row)
             }
         }

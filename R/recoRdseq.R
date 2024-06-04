@@ -153,15 +153,15 @@ zscorestandardize <- function(x, method = "mean")
 #' @return A SummarizedExperiment object containing genome counts as assays, metadata as row metadata, and optionally summary statistics as column data and plasmid counts as another assay.
 #' @import SummarizedExperiment
 #' @export
-rec <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NULL) {
+recoRdseq.input <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NULL) {
   # Read genome counts data
-  recc <- as.data.frame(read.table(genomeCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
+  rec <- as.data.frame(read.table(genomeCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
   
   # Read metadata
   recd <- as.data.frame(read.table(metaData, header = TRUE, row.names = 1))
   
   # Initialize the assays list with genome counts
-  assays_list <- list(genomeCounts = as.matrix(recc))
+  assays_list <- list(genomeCounts = as.matrix(rec))
   
   # Read and process summary statistics if provided
   if (!is.null(summaryStats)) {
@@ -189,7 +189,7 @@ rec <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NUL
 }
 
 # Example usage:
-# se <- createSummarizedExperiment("countsMatrices/genomeCounts.txt", "metaData.txt", "countsMatrices/summaryStats.txt", "countsMatrices/plasmidCounts.txt")
+# rec <- createSummarizedExperiment("countsMatrices/genomeCounts.txt", "metaData.txt", "countsMatrices/summaryStats.txt", "countsMatrices/plasmidCounts.txt")
 
 
 

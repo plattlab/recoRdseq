@@ -38,7 +38,7 @@ zscorestandardize <- function(x, method = "mean")
   if (!is.numeric(x)) {
     stop('non numeric values!')
   }
- 
+
   if (method == "mean") {
     (x - mean(x)) / sd(x)
   } else if (method == "median") {
@@ -50,9 +50,9 @@ zscorestandardize <- function(x, method = "mean")
 }
 
 #' Find replicates
-#' 
+#'
 #' This function takes in a metadata matrix and returns a vector of unique integer identifiers for each unique metadata row.
-#' 
+#'
 #' @param metaData A data frame containing metadata for the samples in the data matrix.
 #' @return A vector of unique integer identifiers for each unique metadata row.
 .findreplicates <- function(metaData) {
@@ -62,14 +62,14 @@ zscorestandardize <- function(x, method = "mean")
   } else {
     as.vector(metaData[, 1])
   }
-  
+
   # Create a mapping of unique collapsed metadata to unique integer identifiers
   unique_meta <- unique(metaData_collapsed)
   mapmetaData <- data.frame(d = unique_meta, n = seq_along(unique_meta))
-  
+
   # Match collapsed metadata to their corresponding identifiers
   replicates <- mapmetaData$n[match(metaData_collapsed, mapmetaData$d)]
-  
+
   return(replicates)
 }
 
@@ -78,67 +78,79 @@ zscorestandardize <- function(x, method = "mean")
 #'
 #' This function identifies and removes outliers from the data based on z-scores.
 #'
-#' @param data A numerical matrix where columns correspond to samples.
-#' @param metaData A data frame containing metadata for the samples in the data matrix.
+#' @param rec A record-seq summarized experiment object containing the data matrix and metadata.
 #' @param max_z_score A numerical value specifying the maximum z-score to be considered as non-outlier. Default is 3.
 #' @return A list containing the filtered data matrix and the filtered metadata.
 
-.removeOutliers <- function(data, metaData, max_z_score = 3, method = "median") {
-  
+.removeOutliers <- function(rec, max_z_score = 3, method = "median") {
+
+  # Extract genomeCounts assay and metadata
+  data <- assay(rec, "genomeCounts")
+  metaData <- colData(rec)
+  rowData <- rowData(rec)
+
   # Find replicates using the metaData
   replicates <- .findreplicates(metaData)
-  
+
   # Order the metaData based on replicates
   metaData <- metaData[order(replicates), , drop = FALSE]
-  
+
   # Order the data matrix columns to match the ordered metaData
   data <- data[, rownames(metaData)]
-  
+
   # Sort replicates
   replicates <- sort(replicates)
-  
+
   # Create a data frame with replicates and column sums of the data matrix
   rep_rm <- data.frame(replicates, colSums(data))
   rownames(rep_rm) <- rownames(metaData)
-  
+
   # Get unique replicates
   replicates <- unique(replicates)
-  
+
   # Initialize vector to store z-scores
   Z <- c()
-  
+
   # Calculate z-scores for each replicate group using zscorestandardize
   for (i in 1:length(replicates)) {
     replicate_data <- rep_rm[which(rep_rm[, 1] == replicates[i]), 2]
     z_scores <- zscorestandardize(replicate_data, method)
     Z <- c(Z, z_scores)
   }
-  
+
   # Initialize vector to store indices of outliers
   k <- c()
-  
+
   # Identify outliers based on z-scores and the max_z_score threshold
   for (i in 1:length(Z)) {
     if (abs(Z[i]) > max_z_score) {
       replicate_group <- rep_rm$replicates[i]
       group_data <- rep_rm[which(rep_rm$replicates == replicate_group), 2]
-      
+
       if ((mean(group_data) - rep_rm[i, 2]) > 0.25 * mean(group_data)) {
         k <- c(k, i)
       }
     }
   }
-  
+
   # Remove outliers from metaData if any are found
   if (length(k) > 0) {
     metaData <- metaData[-k, , drop = FALSE]
+    data <- data[, rownames(metaData)]
+
+    # Also remove from rowData and other assays
+    rowData <- rowData[-k, , drop = FALSE]
+    for (assay_name in assayNames(rec)) {
+      assay(rec, assay_name) <- assay(rec, assay_name)[, rownames(metaData)]
+    }
   }
-  
-  # Filter data to match the cleaned metaData
-  data <- data[, rownames(metaData)]
-  
-  # Return the filtered data and metaData as a list
-  list(data, metaData)
+
+  # Update the SummarizedExperiment object
+  colData(rec) <- metaData
+  rowData(rec) <- rowData
+  assays(rec)$genomeCounts <- data
+
+  return(rec)
 }
 
 #' Create SummarizedExperiment Object
@@ -156,13 +168,14 @@ zscorestandardize <- function(x, method = "mean")
 recoRdseq.input <- function(genomeCounts, metaData, summaryStats = NULL, plasmidCounts = NULL) {
   # Read genome counts data
   rec <- as.data.frame(read.table(genomeCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
-  
+  rec <- rec[,-c(1:5)]
+
   # Read metadata
   recd <- as.data.frame(read.table(metaData, header = TRUE, row.names = 1))
-  
+
   # Initialize the assays list with genome counts
   assays_list <- list(genomeCounts = as.matrix(rec))
-  
+
   # Read and process summary statistics if provided
   if (!is.null(summaryStats)) {
     recss <- as.data.frame(read.table(summaryStats, header = TRUE))
@@ -173,19 +186,19 @@ recoRdseq.input <- function(genomeCounts, metaData, summaryStats = NULL, plasmid
   } else {
     colData <- NULL
   }
-  
+
   # Read and process plasmid counts if provided
   if (!is.null(plasmidCounts)) {
     plasmid_rec <- as.data.frame(read.table(plasmidCounts, header = TRUE, sep = '\t', check.names = FALSE, row.names = 1))
     assays_list$plasmidCounts <- as.matrix(plasmid_rec)
   }
-  
+
   # Create SummarizedExperiment object
-  se <- SummarizedExperiment(assays = assays_list,
+  rec <- SummarizedExperiment(assays = assays_list,
                              rowData = recd,
                              colData = colData)
-  
-  return(se)
+
+  return(rec)
 }
 
 # Example usage:
@@ -202,83 +215,110 @@ recoRdseq.input <- function(genomeCounts, metaData, summaryStats = NULL, plasmid
 #' cumulative count below minCountsPerSample, and filters lowly expressed genes in the lowest quartile. It outputs a
 #' list, where the first element is the pre-processed counts matrix, second element is the metaData matrix, and third (optional)
 #' is the processed cumulative counts matrix.
-#' @param data input counts matrix as data frame; rows = genes, cols = samples
-#' @param metaData input metaData matrix as data frame; rows = samples, cols = metaData factors
-#' @param totalCounts input cumulative counts matrix as data frame; rows = samples, cols = type of counts
+#' @param rec A SummarizedExperiment object containing genome counts as assays, metadata as row metadata, and optionally summary statistics as column data and plasmid counts as another assay.
 #' @param minCountsPerSample minimum cumulative counts per sample
-#' @return list of pre-processed files
+#' @param removeLowestGenePercent percentage of genes to remove based on lowest expression
+#' @param max_z_score maximum z-score threshold for outlier detection
+#' @return A SummarizedExperiment object containing pre-processed genome counts as assays, metadata as row metadata, and optionally summary statistics as column data and plasmid counts as another assay.
+#' @import SummarizedExperiment
 #' @export
 
-recoRdseq.preprocess <-
-  function(data,
-           metaData,
-           totalCounts,
-           minCountsPerSample = 1000,
-           removeLowestGenePercent = 25) {
-    rownames(data) <- data[, 1]
-    data <- data[, -c(1:6)]
-    rownames(metaData) <- as.character(metaData[, 1])
-    metaData <- metaData[, -1, drop = FALSE]
-    for (i in 1:length(rownames(metaData))) {
-      colnames(data)[which(grepl(paste0("_", rownames(metaData)[i], "_"), colnames(data)))] <-
-        rownames(metaData)[i]
-    }
-    data <-
-      data[which(rowSums(data) > as.numeric(quantile(rowSums(data), probs = seq(0, 1, 0.01))[paste0(removeLowestGenePercent, "%")])), ]
-    data <- data[, rownames(metaData)]
-    idx <- which(colSums(data) < minCountsPerSample)
-    if (length(idx) > 0) {
-      metaData <- metaData[-idx, , drop = FALSE]
-      data <- data[, -idx]
-    }
-    DEList <- .removeOutliers(data, metaData)
-    if (!missing(totalCounts)) {
-      metaData <- DEList[[2]]
-      totalCounts <- totalCounts[rownames(metaData), ]
-      DEList <- list(data, metaData, totalCounts)
-    }
-    DEList
+recoRdseq.preprocess <- function(rec, minCountsPerSample = 5000, removeLowestGenePercent = NULL, max_z_score=3) {
+
+  # Extract data and metadata from SummarizedExperiment object
+  data <- assay(rec, "genomeCounts")
+  metaData <- colData(rec)
+  rowData <- rowData(rec)
+
+  # Remove genes based on removeLowestGenePercent or rowSums of 0
+  if (is.null(removeLowestGenePercent)) {
+    data <- data[rowSums(data) > 0, ]
+  } else {
+    rowSumsData <- rowSums(data)
+    quantileValue <- as.numeric(quantile(rowSumsData, probs = seq(0, 1, 0.01))[paste0(removeLowestGenePercent, "%")])
+    data <- data[rowSumsData > quantileValue, ]
   }
+
+  # Filter data to match the metadata
+  data <- data[, rownames(metaData)]
+
+  # Identify samples with counts below minCountsPerSample in any assay
+  sampleIdx <- which(colSums(data) < minCountsPerSample)
+  for (assay_name in assayNames(rec)) {
+    assay_data <- assay(rec, assay_name)
+    sampleIdx <- union(sampleIdx, which(colSums(assay_data) < minCountsPerSample))
+  }
+
+  # Remove samples with low counts across all assays, colData, and rowData
+  if (length(sampleIdx) > 0) {
+    metaData <- metaData[-sampleIdx, , drop = FALSE]
+    rowData <- rowData[-sampleIdx, , drop = FALSE]
+    for (assay_name in assayNames(rec)) {
+      assay(rec, assay_name) <- assay(rec, assay_name)[, -sampleIdx]
+    }
+  }
+
+  # Create a temporary SummarizedExperiment object for outlier removal
+  temp_rec <- SummarizedExperiment(assays = assays(rec), rowData = rowData, colData = metaData)
+
+  # Remove outliers
+  temp_rec <- .removeOutliers(temp_rec, max_z_score = max_z_score)
+
+  # Extract cleaned data and metadata
+  metaData <- colData(temp_rec)
+  rowData <- rowData(temp_rec)
+
+  # Update the original SummarizedExperiment object
+  for (assay_name in assayNames(rec)) {
+    assays(rec)[[assay_name]] <- assays(temp_rec)[[assay_name]]
+  }
+  colData(rec) <- metaData
+  rowData(rec) <- rowData
+
+  return(rec)
+}
+
+
+
 
 #' Find differentially expressed genes using Record-seq data
 #'
-#' This function takes in a counts matrix, a metaData matrix, (optional) a metaDataFormula and a differential expression (DE) tool.
+#' This function takes in a counts matrix, a metaData matrix, (optional) a designFormula and a differential expression (DE) tool.
 #' It outputs a data frame with the logFC and p-adj value for differential expression for each gene generated by the DE tool.
-#' @param data input counts matrix as data frame; rows = genes, cols = samples
-#' @param metaData input metaData matrix as data frame; rows = samples, cols = metaData factors
-#' @param metaDataFormula any permitted combination of metaData factors in the metaData matrix, starting with "~", eg: "~Treatment+Time"
-#' @param tool package for Differential expression. can be 'DESeq2', 'edgeR'
+#' @param rec A SummarizedExperiment object containing genome counts as assays and metadata as row metadata
+#' @param designFormula any permitted combination of metaData factors in the metaData matrix, starting with "~", eg: "~Treatment+Time". This does not work for wilcoxon.
+#' @param tool package for Differential expression. can be 'DESeq2', 'edgeR', or 'wilcoxon'
 #' @return data frame of genes with differential expression information
 #' @export
 
-recoRdseq.DE <-
-  function(data,
-           metaData,
-           metaDataFormula,
-           tool = "DESeq2",
-           independentFiltering = TRUE)
-  {
-    if (tool == 'DESeq2') {
-      out <-
-        .deseq(
-          data,
-          metaData,
-          metaDataFormula,
-          output = "result",
-          independentFiltering = independentFiltering
-        )
+recoRdseq.DE <- function(rec, designFormula, tool = c("DESeq2", "edgeR", "wilcoxon"), independentFiltering = TRUE) {
+
+  # Extract genomeCounts assay and metadata
+  data <- assay(rec, "genomeCounts")
+  metaData <- colData(rec)
+
+  # Perform differential expression analysis based on the specified tool
+  for(i in 1:length(tool)){
+    if(!(tool[i] %in% c("DESeq2", "edgeR", "wilcoxon"))){
+      stop("Invalid DE tool choice!")}
+    if (tool == "DESeq2") {
+    out.deseq2 <- .deseq(data, metaData, designFormula, output = "result", independentFiltering = independentFiltering)
+    rowData(rec)$DESeq2_results <- out.deseq2
+    } else if (tool == "edgeR") {
+    out.edger <- .edger(data, metaData, designFormula, output = "result")
+    rowData(rec)$edgeR_results <- out.edger
+  } else if (tool == "wilcoxon") {
+    group <- colnames(metaData[1])
+    if (length(unique(metaData[, group])) != 2) {
+      stop("Wilcoxon test requires exactly two groups!")
     }
-    else if (tool == 'edgeR') {
-      out <- .edger(data, metaData, metaDataFormula, output = "result")
-    }
-    # else if(tool=='baySeq'){
-    #   replicates<-.findreplicates(metaData)
-    #   out<-.bayseq(data, replicates, metaData)
-    # }
-    else{
-      stop("invalid DE tool choice!")
-    }
+    out.wilcox <- .wilcoxon_test(data, metaData, group)
+    rowData(rec)$wilcoxon_results <- out.wilcox
   }
+  return(rec)
+}
+
+}
 
 #' Normalize and transform Record-seq counts data
 #'
@@ -323,7 +363,7 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
 .deseq <-
   function(data,
            metaData,
-           metaDataFormula,
+           designFormula,
            output = "result",
            independentFiltering = TRUE,
            lfcshrinkage = TRUE)
@@ -335,18 +375,18 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
       colData[, i] <- as.factor(metaData[, i])
     }
     colnames(colData) <- colnames(metaData)
-    if (missing(metaDataFormula)) {
+    if (missing(designFormula)) {
       if (length(colnames(colData)) == 1) {
-        metaDataFormula = paste0("~", colnames(colData))
+        designFormula = paste0("~", colnames(colData))
       } else {
-        metaDataFormula = paste0("~", colnames(colData)[1])
+        designFormula = paste0("~", colnames(colData)[1])
       }
     }
     dds <-
       DESeqDataSetFromMatrix(
         countData = data,
         colData = colData,
-        metaData = formula(metaDataFormula)
+        metaData = formula(designFormula)
       )
     if (dim(metaData)[2] == 1 & length(unique(metaData[, 1])) == 2) {
       dds <- DESeq(dds) ## Wald test for pairwise
@@ -442,23 +482,23 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
   }
 
 
-.edger <- function(data, metaData, metaDataFormula, output = "result")
+.edger <- function(data, metaData, designFormula, output = "result")
 {
   colData <- data.frame(row.names = rownames(metaData))
   for (i in 1:dim(metaData)[2]) {
     colData[, i] <- as.factor(metaData[, i])
   }
   colnames(colData) <- colnames(metaData)
-  if (missing(metaDataFormula)) {
+  if (missing(designFormula)) {
     if (length(colnames(colData)) == 1) {
-      metaDataFormulaMatrix <-
+      designFormulaMatrix <-
         model.matrix(formula(paste0("~", colnames(colData))), colData)
     } else {
-      metaDataFormulaMatrix <-
+      designFormulaMatrix <-
         model.matrix(formula(paste0("~", colnames(colData)[1])), colData)
     }
   } else {
-    metaDataFormulaMatrix <- model.matrix(formula(metaDataFormula), colData)
+    designFormulaMatrix <- model.matrix(formula(designFormula), colData)
   }
   y <- DGEList(data)
   y <- calcNormFactors(y, method = "TMMwzp")
@@ -466,16 +506,16 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     if (dim(metaData)[2] == 1 &
         length(unique(metaData[, 1])) == 2) {
       ## exact test for pairwise
-      y <- estimateDisp(y, metaDataFormulaMatrix)
-      fit <- glmQLFit(y, metaDataFormulaMatrix)
+      y <- estimateDisp(y, designFormulaMatrix)
+      fit <- glmQLFit(y, designFormulaMatrix)
       qlf <- glmQLFTest(fit, coef = 2)
       qlf <- qlf$table
     } else {
       y <-
-        estimateDisp(y, metaDataFormulaMatrix) ## GLM for multi-group/factor
-      fit <- glmQLFit(y, metaDataFormulaMatrix)
+        estimateDisp(y, designFormulaMatrix) ## GLM for multi-group/factor
+      fit <- glmQLFit(y, designFormulaMatrix)
       qlf <-
-        glmQLFTest(fit, coef = 2:length(colnames(metaDataFormulaMatrix)))
+        glmQLFTest(fit, coef = 2:length(colnames(designFormulaMatrix)))
       qlf <- qlf$table
     }
     padj <- p.adjust(qlf$PValue, method = 'BH')
@@ -504,33 +544,33 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     }
 
     data <- recoRdseq.transform(data, metadata, transformation = "sizeFactorNorm")
-    
+
     # Extract group information
     group_info <- metadata %>% select(!!sym(group))
     group_levels <- unique(group_info[[group]])
-    
+
     if (length(group_levels) != 2) {
         stop("The group column must have exactly two unique values.")
     }
-    
+
     # Get the indices of samples belonging to each group
     group1_indices <- which(group_info[[group]] == group_levels[1])
     group2_indices <- which(group_info[[group]] == group_levels[2])
-    
+
     # Calculate means for log2 fold change
     median_group1 <- rowMedians(as.matrix(data[, group1_indices]))
     median_group2 <- rowMedians(as.matrix(data[, group2_indices]))
 
     mean_group1 <- rowMeans(as.matrix(data[, group1_indices]))
     mean_group2 <- rowMeans(as.matrix(data[, group2_indices]))
-    
+
     # Calculate log2 fold change
     log2_fold_change <- log2(median_group2 + 0.5) - log2(median_group1 + 0.5)
-    
+
     # Calculate number of zeros in each group
     zero_counts_group1 <- rowSums(data[, group1_indices] == 0)
     zero_counts_group2 <- rowSums(data[, group2_indices] == 0)
-    
+
     # Determine the group with more zeros
     more_zeros_group <- ifelse(zero_counts_group1 > zero_counts_group2, "group1", "group2")
 
@@ -547,7 +587,7 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
             }
         }
     }
-    
+
     # Perform Wilcoxon rank-sum test for each gene
     wilcoxon_results <- apply(data, 1, function(gene_counts, row) {
         group1_counts <- gene_counts[group1_indices]
@@ -555,10 +595,10 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
 
         suppressWarnings(wilcox.test(group1_counts, group2_counts)$p.value)
     }, row = seq_len(nrow(data)))
-    
+
     # Adjust p-values using the BH method
     adjusted_p_values <- p.adjust(wilcoxon_results, method = "BH")
-    
+
     # Create a data frame with the results
     results_df <- data.frame(
         rownames = rownames(data),
@@ -570,7 +610,7 @@ recoRdseq.transform <- function(data, metaData, transformation = 'vst')
     results_df[names(wilcoxon_results), "p.value"] <- wilcoxon_results
     results_df[names(adjusted_p_values), "p.adj"] <- adjusted_p_values
 
-    
+
     return(results_df)
 }
 

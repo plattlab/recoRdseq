@@ -1,0 +1,13 @@
+utils::globalVariables(
+  c(
+    "PC1",
+    "PC2",
+    "UMAP1",
+    "UMAP2",
+    "log2FoldChange",
+    "neglog10padj",
+    "group",
+    "sample",
+    "value"
+  )
+)

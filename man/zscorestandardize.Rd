@@ -4,14 +4,17 @@
 \alias{zscorestandardize}
 \title{Return z-score standardized values}
 \usage{
-zscorestandardize(x)
+zscorestandardize(x, method = "mean")
 }
 \arguments{
-\item{x}{input vector or matrix}
+\item{x}{Input vector or matrix.}
+
+\item{method}{The method for standardization, either 'mean' or 'median'. Default is 'mean'.}
 }
 \value{
-z-score standardized input
+Z-score standardized input.
 }
 \description{
-This function takes in a numerical vector or matrix. It calculates and returns the z-score standardized value of each element.
+This function takes in a numeric vector or matrix and calculates z-score standardized values.
+If the variance (or MAD) is zero, it returns zeros for that group.
 }

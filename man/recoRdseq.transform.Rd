@@ -4,19 +4,20 @@
 \alias{recoRdseq.transform}
 \title{Normalize and transform Record-seq counts data}
 \usage{
-recoRdseq.transform(data, design, transformation = "vst")
+recoRdseq.transform(data, metaData, transformation = "vst")
 }
 \arguments{
-\item{data}{input counts matrix as data frame; rows = genes, cols = samples}
+\item{data}{Input counts matrix as data frame (rows = genes, cols = samples) or a SummarizedExperiment object containing genomeCounts.}
 
-\item{design}{input design matrix as data frame; rows = samples, cols = design factors}
+\item{metaData}{Input metadata matrix as data frame (rows = samples, cols = metadata factors). Ignored when \code{data} is a SummarizedExperiment.}
 
-\item{transformation}{"log2" (general log2-transformation), "rlog" (regularized log from DESeq2), "vst" (variance stabilizing transform from DESeq2), "tmm" (trimmed mean of m normalization followed by log2 transform), "thinCounts" (downsampling followed by log2 transform)}
+\item{transformation}{Normalization or transformation method. Options include "log2", "rlog", "vst", "sizeFactorNorm", "tmm", "thinCounts", "totalCount", "rtcas1", and "cas2".}
 }
 \value{
-transformed counts matrix
+Transformed counts matrix, or an updated SummarizedExperiment when \code{data} is a SummarizedExperiment.
 }
 \description{
-This function takes in a counts matrix, a design matrix, and a transformation.  
-It outputs a transformed counts matrix using the specified transformation.
+This function normalizes and/or transforms counts using the specified method.
+It issues a warning if the KS statistic between any pair of experimental groups
+(defined by the first metadata column) exceeds 0.25 after normalization.
 }

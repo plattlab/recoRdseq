@@ -1,0 +1,146 @@
+---
+title: "recoRdseq: Record-seq Secondary Analysis Tutorial"
+author: "Tanmay Tanna"
+date: "`r Sys.Date()`"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{recoRdseq Tutorial}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 5
+)
+```
+
+This vignette demonstrates a typical `recoRdseq` workflow using an example
+Record-seq dataset bundled with the package.
+
+## Input Files
+
+The example dataset mirrors the standard outputs of the Record-seq primary
+analysis pipeline:
+
+- A featureCounts-style genome count matrix (`genomeCounts.txt`)
+- A user-provided metadata table (`metaData.txt`)
+- A per-sample summary table (`summaryStats.txt`)
+
+```{r}
+library(recoRdseq)
+library(SummarizedExperiment)
+
+counts_file <- system.file("extdata", "genomeCounts.txt", package = "recoRdseq")
+meta_file <- system.file("extdata", "metaData.txt", package = "recoRdseq")
+summary_file <- system.file("extdata", "summaryStats.txt", package = "recoRdseq")
+
+counts_file
+meta_file
+summary_file
+```
+
+## Import
+
+Use `recoRdseq.input()` to import files into a `SummarizedExperiment`.
+
+```{r}
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+
+rec
+assayNames(rec)
+head(colData(rec))
+head(rowData(rec))
+```
+
+## Preprocess (Filtering + Outlier Detection)
+
+`recoRdseq.preprocess()` filters genes and samples based on minimum counts and
+detects outliers using the package's z-score based method.
+
+```{r}
+rec_pp <- recoRdseq.preprocess(
+  rec,
+  minCountsPerSample = 5000,
+  removeLowestGenePercent = NULL,
+  max_z_score = 3
+)
+
+rec_pp
+S4Vectors::metadata(rec_pp)$outliers
+```
+
+## Normalize / Transform
+
+`recoRdseq.transform()` stores the transformed matrix in a `normCounts` assay.
+It also computes a Kolmogorov-Smirnov (KS) statistic across experimental groups
+(defined by the first metadata column) and warns if any pair exceeds 0.25.
+
+```{r}
+rec_vst <- recoRdseq.transform(rec_pp, transformation = "vst")
+assayNames(rec_vst)
+```
+
+Other supported normalization methods:
+
+```{r}
+rec_total <- recoRdseq.transform(rec_pp, transformation = "totalCount")
+rec_tmm <- recoRdseq.transform(rec_pp, transformation = "tmm")
+rec_sf <- recoRdseq.transform(rec_pp, transformation = "sizeFactorNorm")
+```
+
+## Differential Abundance Analysis
+
+`recoRdseq.DE()` supports DESeq2, edgeR, and a Wilcoxon rank-sum test for sparse
+datasets (with an exclusion criterion for low-median genes that are zero only in
+one group).
+
+```{r}
+# Multi-group differential abundance (DESeq2 + edgeR)
+rec_de <- recoRdseq.DE(
+  rec_vst,
+  designFormula = "~Condition",
+  tool = c("DESeq2", "edgeR")
+)
+
+head(S4Vectors::metadata(rec_de)$DESeq2_results)
+head(S4Vectors::metadata(rec_de)$edgeR_results)
+
+# Wilcoxon (two-group example): control vs paraquat
+rec_two <- rec_vst[, rec_vst$Condition %in% c("control", "paraquat")]
+rec_two <- recoRdseq.DE(
+  rec_two,
+  designFormula = "~Condition",
+  tool = "wilcoxon",
+  wilcoxon_exclude_percentile = 50
+)
+
+head(S4Vectors::metadata(rec_two)$wilcoxon_results)
+table(S4Vectors::metadata(rec_two)$wilcoxon_results$excluded)
+```
+
+## Visualization
+
+`recoRdseq.plot()` produces publication-ready plots. By default, it uses the
+`normCounts` assay if present.
+
+```{r}
+plots <- recoRdseq.plot(
+  rec_de,
+  plots = c("bar", "pca", "umap", "heatmap", "volcano"),
+  group = "Condition",
+  bar_metric = "identifiedSpacers",
+  de_method = "DESeq2",
+  top_features = 400
+)
+
+plots$bar
+plots$pca
+plots$umap
+plots$heatmap
+plots$volcano
+```

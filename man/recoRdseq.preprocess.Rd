@@ -4,24 +4,21 @@
 \alias{recoRdseq.preprocess}
 \title{Preprocess data for Record-seq analysis}
 \usage{
-recoRdseq.preprocess(data, design, totalCounts, minCountsPerSample = 1000)
+recoRdseq.preprocess(rec, minCountsPerSample = 5000, removeLowestGenePercent = NULL, max_z_score = 3)
 }
 \arguments{
-\item{data}{input counts matrix as data frame; rows = genes, cols = samples}
+\item{rec}{A SummarizedExperiment object containing genome counts as assays and metadata as colData.}
 
-\item{design}{input design matrix as data frame; rows = samples, cols = design factors}
+\item{minCountsPerSample}{Minimum cumulative counts per sample.}
 
-\item{totalCounts}{input cumulative counts matrix as data frame; rows = samples, cols = type of counts}
+\item{removeLowestGenePercent}{Percentage of genes to remove based on lowest expression.}
 
-\item{minCountsPerSample}{minimum cumulative counts per sample}
+\item{max_z_score}{Maximum z-score threshold for outlier detection.}
 }
 \value{
-list of pre-processed files
+A SummarizedExperiment object with filtered assays and metadata.
 }
 \description{
-This function takes in a counts matrix, a design matrix, and (optional) a matrix of cumulative counts per sample.  
-It filters and sorts samples in the counts matrices based on the design matrix. Further, it removes samples with a 
-cumulative count below minCountsPerSample, and filters lowly expressed genes in the lowest quartile. It outputs a 
-list, where the first element is the pre-processed counts matrix, second element is the design matrix, and third (optional)
-is the processed cumulative counts matrix.
+This function filters lowly expressed genes, removes samples with low counts,
+and performs outlier detection.
 }

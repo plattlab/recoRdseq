@@ -99,6 +99,22 @@ test_that("recoRdseq.preprocess removes lowest-expressed features", {
   expect_lt(nrow(rec_pp), nrow(rec))
 })
 
+test_that("recoRdseq.preprocess always removes genes with all-zero counts", {
+  rec <- recoRdseq.input(input_dir)
+  mat <- assay(rec, "genomeCounts")
+  zero_gene <- rownames(mat)[1]
+  mat[zero_gene, ] <- 0
+  assay(rec, "genomeCounts") <- mat
+
+  rec_pp <- recoRdseq.preprocess(
+    rec,
+    min_sample_counts = 0,
+    remove_low_count_feature_percent = 0
+  )
+
+  expect_false(zero_gene %in% rownames(rec_pp))
+})
+
 test_that("recoRdseq.preprocess stops on non-SE input", {
   expect_error(recoRdseq.preprocess(list()), "SummarizedExperiment")
 })

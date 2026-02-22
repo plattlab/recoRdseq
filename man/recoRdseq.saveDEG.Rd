@@ -21,9 +21,7 @@ Invisibly returns \code{output_file}.
 Writes a DEG list to CSV or TXT without quotes or numeric row indices.
 }
 \examples{
-\donttest{
 deg <- c("geneA", "geneB", "geneC")
 out <- tempfile(fileext = ".csv")
 recoRdseq.saveDEG(deg, out, file_format = "csv")
-}
 }

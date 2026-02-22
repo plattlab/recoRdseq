@@ -45,11 +45,9 @@ first metadata column when \code{normalize_by} is \code{NULL})
 and a warning is issued if any group pair exceeds 0.25.
 }
 \examples{
-\donttest{
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-rec_norm <- recoRdseq.transform(rec_pp, method = "vst", normalize_by = "Condition")
+rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "Condition")
 SummarizedExperiment::assayNames(rec_norm)
-}
 }

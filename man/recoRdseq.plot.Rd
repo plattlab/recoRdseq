@@ -72,12 +72,10 @@ including sample-level bar charts, PCA, UMAP, clustered heatmaps, and
 volcano plots.
 }
 \examples{
-\donttest{
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
 plots$bar
 plots$pca
-}
 }

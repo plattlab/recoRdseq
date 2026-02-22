@@ -42,11 +42,9 @@ Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
 adjusted p-value threshold or top-\code{n} rank.
 }
 \examples{
-\donttest{
-input_dir <- system.file("extdata", package = "recoRdseq")
-rec <- recoRdseq.input(input_dir)
-rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
-deg <- recoRdseq.filterDEG(rec_de, de_method = "edgeR", max_adjusted_p_value = 0.05)
-}
+fake_de <- data.frame(
+  geneID = c("geneA", "geneB", "geneC"),
+  padj = c(0.01, 0.2, 0.03)
+)
+recoRdseq.filterDEG(fake_de, max_adjusted_p_value = 0.05)
 }

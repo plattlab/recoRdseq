@@ -25,7 +25,7 @@ below this threshold are removed (default: 5000).}
 
 \item{remove_low_count_feature_percent}{Percentage of features to remove based on
 lowest total expression. \code{NULL} (default) retains all features with
-at least one count.}
+at least one count. Features with all-zero counts are always removed.}
 
 \item{outlier_z_threshold}{Maximum z-score threshold for outlier detection
 (default: 3). Samples whose library size deviates by more than this within

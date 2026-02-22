@@ -537,7 +537,7 @@ recoRdseq.input <- function(genome_counts,
 #'   below this threshold are removed (default: 5000).
 #' @param remove_low_count_feature_percent Percentage of features to remove based on
 #'   lowest total expression. \code{NULL} (default) retains all features with
-#'   at least one count.
+#'   at least one count. Features with all-zero counts are always removed.
 #' @param outlier_z_threshold Maximum z-score threshold for outlier detection
 #'   (default: 3). Samples whose library size deviates by more than this within
 #'   their replicate group are flagged.
@@ -576,9 +576,11 @@ recoRdseq.preprocess <- function(recordseq_data,
   }
 
   data <- SummarizedExperiment::assay(recordseq_data, "genomeCounts")
+  # Always drop genes with no counts in any sample.
+  nonzero_features <- rowSums(data > 0, na.rm = TRUE) > 0
 
   if (is.null(remove_low_count_feature_percent)) {
-    keep_genes <- rowSums(data) > 0
+    keep_genes <- nonzero_features
   } else {
     if (!is.numeric(remove_low_count_feature_percent) ||
         remove_low_count_feature_percent < 0 ||
@@ -587,7 +589,7 @@ recoRdseq.preprocess <- function(recordseq_data,
     }
     rowSumsData <- rowSums(data)
     quantileValue <- stats::quantile(rowSumsData, probs = remove_low_count_feature_percent / 100)
-    keep_genes <- rowSumsData > quantileValue
+    keep_genes <- (rowSumsData > quantileValue) & nonzero_features
   }
 
   recordseq_data <- recordseq_data[keep_genes, , drop = FALSE]
@@ -698,13 +700,11 @@ recoRdseq.preprocess <- function(recordseq_data,
 #'   the updated object with a \code{normCounts} assay added. Otherwise
 #'   returns the transformed counts matrix.
 #' @examples
-#' \donttest{
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' rec_norm <- recoRdseq.transform(rec_pp, method = "vst", normalize_by = "Condition")
+#' rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "Condition")
 #' SummarizedExperiment::assayNames(rec_norm)
-#' }
 #' @export
 recoRdseq.transform <- function(recordseq_data,
                                 sample_metadata = NULL,
@@ -1327,12 +1327,12 @@ recoRdseq.transform <- function(recordseq_data,
 #'   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
 #'   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
 #' @examples
-#' \donttest{
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
-#' head(S4Vectors::metadata(rec_de)$edgeR_results)
+#' if (requireNamespace("edgeR", quietly = TRUE)) {
+#'   rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
+#'   head(S4Vectors::metadata(rec_de)$edgeR_results)
 #' }
 #' @export
 recoRdseq.DE <- function(recordseq_data,
@@ -1447,13 +1447,11 @@ recoRdseq.DE <- function(recordseq_data,
 #'   of available rows are truncated safely.
 #' @return A character vector of gene identifiers that pass the specified filter.
 #' @examples
-#' \donttest{
-#' input_dir <- system.file("extdata", package = "recoRdseq")
-#' rec <- recoRdseq.input(input_dir)
-#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
-#' deg <- recoRdseq.filterDEG(rec_de, de_method = "edgeR", max_adjusted_p_value = 0.05)
-#' }
+#' fake_de <- data.frame(
+#'   geneID = c("geneA", "geneB", "geneC"),
+#'   padj = c(0.01, 0.2, 0.03)
+#' )
+#' recoRdseq.filterDEG(fake_de, max_adjusted_p_value = 0.05)
 #' @export
 recoRdseq.filterDEG <- function(de_input,
                                 de_method = c("DESeq2", "edgeR", "wilcoxon"),
@@ -1536,11 +1534,9 @@ recoRdseq.filterDEG <- function(de_input,
 #' @param file_format Output format: \code{"csv"} (default) or \code{"txt"}.
 #' @return Invisibly returns \code{output_file}.
 #' @examples
-#' \donttest{
 #' deg <- c("geneA", "geneB", "geneC")
 #' out <- tempfile(fileext = ".csv")
 #' recoRdseq.saveDEG(deg, out, file_format = "csv")
-#' }
 #' @export
 recoRdseq.saveDEG <- function(deg_list,
                               output_file,
@@ -1596,13 +1592,11 @@ recoRdseq.saveDEG <- function(deg_list,
 #' @param height Plot height in inches.
 #' @return Invisibly returns a character vector of saved file paths.
 #' @examples
-#' \donttest{
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 #' p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
 #' recoRdseq.savePlots(p, tempdir(), filename_prefix = "recordseq")
-#' }
 #' @export
 recoRdseq.savePlots <- function(plot_objects,
                                 output_dir = ".",
@@ -1915,14 +1909,12 @@ recoRdseq.savePlots <- function(plot_objects,
 #'   all colours are assigned automatically.
 #' @return A named list of plot objects (\code{ggplot2} or \code{pheatmap}).
 #' @examples
-#' \donttest{
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 #' plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
 #' plots$bar
 #' plots$pca
-#' }
 #' @export
 recoRdseq.plot <- function(recordseq_data,
                            plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),

@@ -63,11 +63,11 @@ of the input \linkS4class{SummarizedExperiment} using one or more methods.
 Results are stored in both \code{rowData} and \code{S4Vectors::metadata()}.
 }
 \examples{
-\donttest{
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
-head(S4Vectors::metadata(rec_de)$edgeR_results)
+if (requireNamespace("edgeR", quietly = TRUE)) {
+  rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
+  head(S4Vectors::metadata(rec_de)$edgeR_results)
 }
 }

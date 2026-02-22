@@ -1,6 +1,6 @@
 Package: recoRdseq
 Type: Package
-Title: Secondary Analysis of Record-Seq Data
+Title: Secondary Analysis of Record-seq Data
 Version: 2.0.0
 Authors@R: person("Tanmay", "Tanna",
     email = "ttanna@ethz.ch",

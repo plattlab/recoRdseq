@@ -1,6 +1,6 @@
 bibentry(
   bibtype = "Manual",
-  title   = "recoRdseq: Secondary Analysis of Record-Seq Data",
+  title   = "recoRdseq: Secondary Analysis of Record-seq Data",
   author  = person("Tanmay", "Tanna",
     email   = "ttanna@ethz.ch",
     comment = c(ORCID = "0000-0002-1150-0188")),

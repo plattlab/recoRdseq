@@ -1,4 +1,4 @@
-#' recoRdseq: Secondary Analysis of Record-Seq Data
+#' recoRdseq: Secondary Analysis of Record-seq Data
 #'
 #' @description
 #' The \pkg{recoRdseq} package provides a complete toolkit for secondary

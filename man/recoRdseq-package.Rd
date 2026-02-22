@@ -4,7 +4,7 @@
 \name{recoRdseq-package}
 \alias{recoRdseq-package}
 \alias{recoRdseq}
-\title{recoRdseq: Secondary Analysis of Record-Seq Data}
+\title{recoRdseq: Secondary Analysis of Record-seq Data}
 \description{
 The \pkg{recoRdseq} package provides a complete toolkit for secondary
 analysis of Record-seq (Retron-Encoded Concatemeric Records of DNA) data,

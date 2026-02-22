@@ -138,12 +138,20 @@ head(S4Vectors::metadata(rec_de)$DESeq2_results)
 head(S4Vectors::metadata(rec_de)$edgeR_results)
 
 # Filter DEGs directly from the SummarizedExperiment (no manual metadata access)
-deg_deseq2 <- recoRdseq.filterDEG(
+# Default: intersection across DE methods present in the object.
+deg_consensus <- recoRdseq.filterDEG(
   rec_de,
-  de_method = "DESeq2",
   max_adjusted_p_value = 0.05
 )
-head(deg_deseq2)
+head(deg_consensus)
+
+# Optional: union across methods.
+deg_union <- recoRdseq.filterDEG(
+  rec_de,
+  combine_methods = "union",
+  max_adjusted_p_value = 0.05
+)
+head(deg_union)
 
 # Wilcoxon (two-group example): control vs paraquat
 rec_two <- rec_vst[, rec_vst$Condition %in% c("control", "paraquat")]
@@ -167,10 +175,14 @@ table(S4Vectors::metadata(rec_two)$wilcoxon_results$excluded)
 plots <- recoRdseq.plot(
   rec_de,
   plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
-  color_by = "Condition",
-  bar_value = "identifiedSpacers",
+  color_by = c("Condition", "uniqueSpacers"),
+  bar_value = c("genomeCounts", "identifiedSpacers"),
   volcano_de_method = "DESeq2",
-  top_variable_features = 400
+  top_variable_features = 400,
+  heatmap_feature_source = "deg",
+  heatmap_de_methods = c("DESeq2", "edgeR"),
+  heatmap_combine_methods = "intersect",
+  heatmap_max_adjusted_p_value = 0.05
 )
 
 plots$bar
@@ -183,9 +195,20 @@ plots$volcano
 ## Save DEG lists and plots
 
 ```{r save-outputs}
-# Save DEG list (CSV or TXT)
-recoRdseq.saveDEG(deg_deseq2, "DESeq2_DEG_list.csv", file_format = "csv")
-recoRdseq.saveDEG(deg_deseq2, "DESeq2_DEG_list.txt", file_format = "txt")
+# Save full DESeq2 results with a DEG flag column (default behavior)
+recoRdseq.saveDEG(rec_de, "DESeq2_full_with_DEG_flag.csv", file_format = "csv")
+
+# Save a plain DEG-only list
+recoRdseq.saveDEG(deg_consensus, "DEG_list_consensus.txt", file_format = "txt")
+
+# Save full table with a custom DEG set flag (e.g., union across methods)
+recoRdseq.saveDEG(
+  deg_union,
+  "DESeq2_full_with_union_flag.txt",
+  file_format = "txt",
+  recordseq_data = rec_de,
+  deg_flag_column = "is_union_deg"
+)
 
 # Save generated plots to PDF files
 recoRdseq.savePlots(

@@ -4,24 +4,62 @@
 \alias{recoRdseq.saveDEG}
 \title{Save DEG list to file}
 \usage{
-recoRdseq.saveDEG(deg_list, output_file, file_format = c("csv", "txt"))
+recoRdseq.saveDEG(
+  deg_list,
+  output_file,
+  file_format = c("csv", "txt"),
+  recordseq_data = NULL,
+  de_method = c("DESeq2", "edgeR", "wilcoxon"),
+  deg_flag_column = "isDEG"
+)
 }
 \arguments{
-\item{deg_list}{DEG list to save. Typically the character vector returned by
-\code{\link{recoRdseq.filterDEG}}. A one-column \code{data.frame} is also accepted.}
+\item{deg_list}{DEG input to save. One of:
+\itemize{
+  \item a \linkS4class{SummarizedExperiment} containing DE results (default:
+    exports the full DE table for \code{de_method} and adds a DEG flag),
+  \item a character vector or one-column \code{data.frame} of genes
+    (typically from \code{\link{recoRdseq.filterDEG}}), exported as a
+    simple list unless \code{recordseq_data} is also provided.
+}}
 
 \item{output_file}{Output file path.}
 
 \item{file_format}{Output format: \code{"csv"} (default) or \code{"txt"}.}
+
+\item{recordseq_data}{Optional \linkS4class{SummarizedExperiment} with DE
+results. When provided with a gene list in \code{deg_list}, exports the
+full DE table (from \code{de_method}) plus a DEG flag column marking genes
+present in \code{deg_list}.}
+
+\item{de_method}{DE method used for full-table export:
+\code{"DESeq2"} (default), \code{"edgeR"}, or \code{"wilcoxon"}.}
+
+\item{deg_flag_column}{Column name used to mark DEG membership in full-table
+exports (default: \code{"isDEG"}).}
 }
 \value{
 Invisibly returns \code{output_file}.
 }
 \description{
-Writes a DEG list to CSV or TXT without quotes or numeric row indices.
+Writes DEG outputs to CSV or TXT without quotes or numeric row indices.
 }
 \examples{
-deg <- c("geneA", "geneB", "geneC")
+rec <- SummarizedExperiment::SummarizedExperiment(
+  assays = list(genomeCounts = matrix(
+    c(10, 12, 9, 13),
+    nrow = 2,
+    dimnames = list(c("geneA", "geneB"), c("s1", "s2"))
+  )),
+  colData = S4Vectors::DataFrame(
+    condition = c("control", "treatment"),
+    row.names = c("s1", "s2")
+  )
+)
+S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+  geneID = c("geneA", "geneB"),
+  padj = c(0.01, 0.2)
+)
 out <- tempfile(fileext = ".csv")
-recoRdseq.saveDEG(deg, out, file_format = "csv")
+recoRdseq.saveDEG(rec, out, file_format = "csv")
 }

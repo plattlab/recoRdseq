@@ -6,9 +6,11 @@
 \usage{
 recoRdseq.filterDEG(
   de_input,
-  de_method = c("DESeq2", "edgeR", "wilcoxon"),
+  de_methods = NULL,
+  combine_methods = c("intersect", "union"),
   max_adjusted_p_value = 0.05,
-  top_n = NULL
+  top_n = NULL,
+  de_method = NULL
 )
 }
 \arguments{
@@ -20,12 +22,17 @@ recoRdseq.filterDEG(
     \code{\link{recoRdseq.DE}}.
 }
 When a \linkS4class{SummarizedExperiment} is provided, results are pulled
-automatically from \code{rowData}/\code{metadata} using \code{de_method}.}
+automatically from \code{rowData}/\code{metadata}.}
 
-\item{de_method}{DE method to extract when \code{de_input} is a
-\linkS4class{SummarizedExperiment}: \code{"DESeq2"} (default),
-\code{"edgeR"}, or \code{"wilcoxon"}. Ignored when \code{de_input} is a
-\code{data.frame}.}
+\item{de_methods}{Character vector of DE methods to use when
+\code{de_input} is a \linkS4class{SummarizedExperiment}:
+\code{"DESeq2"}, \code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}.
+\code{NULL} (default) uses all methods present in the object.
+Ignored when \code{de_input} is a \code{data.frame}.}
+
+\item{combine_methods}{How to combine DEG sets across methods when
+\code{de_input} is a \linkS4class{SummarizedExperiment} and multiple
+methods are used: \code{"intersect"} (default) or \code{"union"}.}
 
 \item{max_adjusted_p_value}{Maximum adjusted p-value threshold (default:
 0.05). Ignored when \code{top_n} is provided.}
@@ -33,13 +40,18 @@ automatically from \code{rowData}/\code{metadata} using \code{de_method}.}
 \item{top_n}{Maximum number of top-ranked genes to return (sorted by adjusted
 p-value). Overrides \code{max_adjusted_p_value} when supplied. Values larger than the number
 of available rows are truncated safely.}
+
+\item{de_method}{Deprecated alias for \code{de_methods}; retained for
+backward compatibility.}
 }
 \value{
 A character vector of gene identifiers that pass the specified filter.
 }
 \description{
 Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
-adjusted p-value threshold or top-\code{n} rank.
+adjusted p-value threshold or top-\code{n} rank. For
+\linkS4class{SummarizedExperiment} input, the default behavior is to combine
+DEG sets across all available methods by intersection.
 }
 \examples{
 fake_de <- data.frame(

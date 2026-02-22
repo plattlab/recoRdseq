@@ -9,9 +9,15 @@ recoRdseq.plot(
   plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
   data_assay = NULL,
   color_by = NULL,
-  bar_value = NULL,
+  bar_value = "genomeCounts",
   volcano_de_method = "DESeq2",
   top_variable_features = 500,
+  heatmap_feature_source = c("top_variable", "deg", "custom"),
+  heatmap_custom_features = NULL,
+  heatmap_de_methods = NULL,
+  heatmap_combine_methods = c("intersect", "union"),
+  heatmap_max_adjusted_p_value = 0.05,
+  heatmap_top_n = NULL,
   max_adjusted_p_value = 0.1,
   min_abs_log2_fold_change = 0.5,
   volcano_top_labels_per_direction = 5L,
@@ -29,19 +35,44 @@ Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},
 \item{data_assay}{Name of the assay to use for ordination and heatmap
 (default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).}
 
-\item{color_by}{Name of the \code{colData} column used for color grouping
-(default: first column).}
+\item{color_by}{Name(s) of \code{colData} columns used for color grouping.
+When multiple columns are supplied, bar/PCA/UMAP plots are faceted by the
+selected grouping variable. \code{NULL} (default) uses the first metadata
+column.}
 
-\item{bar_value}{Name of the \code{colData} column to display in the bar
-chart (e.g. \code{"identifiedSpacers"}). When \code{NULL}, a sensible
-default is chosen or library size is used as fallback.}
+\item{bar_value}{Value(s) to plot on the bar chart y-axis. The default is
+\code{"genomeCounts"} (library size from the \code{genomeCounts} assay).
+Additional values may be metadata column names. Multiple values are plotted
+as facets.}
 
 \item{volcano_de_method}{DE method whose results are used for the volcano plot;
 must match a key in \code{S4Vectors::metadata(recordseq_data)} (default:
 \code{"DESeq2"}).}
 
 \item{top_variable_features}{Number of most variable features to use for PCA, UMAP,
-and heatmap (default: 500).}
+and heatmaps when \code{heatmap_feature_source = "top_variable"}
+(default: 500).}
+
+\item{heatmap_feature_source}{Feature source for heatmaps:
+\code{"top_variable"} (default), \code{"deg"}, or \code{"custom"}.}
+
+\item{heatmap_custom_features}{Custom feature IDs used when
+\code{heatmap_feature_source = "custom"}.}
+
+\item{heatmap_de_methods}{DE methods used to define heatmap features when
+\code{heatmap_feature_source = "deg"}. Passed to
+\code{\link{recoRdseq.filterDEG}}.}
+
+\item{heatmap_combine_methods}{DEG set combiner for heatmap DEG selection:
+\code{"intersect"} (default) or \code{"union"}.}
+
+\item{heatmap_max_adjusted_p_value}{Adjusted p-value threshold passed to
+\code{\link{recoRdseq.filterDEG}} when
+\code{heatmap_feature_source = "deg"} (default: 0.05).}
+
+\item{heatmap_top_n}{Optional top-\code{n} argument passed to
+\code{\link{recoRdseq.filterDEG}} when
+\code{heatmap_feature_source = "deg"}.}
 
 \item{max_adjusted_p_value}{Adjusted p-value threshold for the volcano plot
 (default: 0.1). Dotted horizontal line and coloring cutoff.}
@@ -57,11 +88,8 @@ down) in the volcano plot, ranked by
 \item{group_color_map}{Optional named character vector of hex colour codes that
 maps group labels to colours, e.g.
 \code{c(Control = "#E64B35", Treatment = "#4DBBD5")}. Names must match
-the values in the column specified by \code{color_by}. An unnamed vector is
-matched positionally to groups in the order they first appear in the data.
-Any group not covered by the user-supplied vector is assigned a colour
-automatically from the built-in NPG palette. When \code{NULL} (default),
-all colours are assigned automatically.}
+the values in the \code{color_by} grouping. With multiple \code{color_by}
+columns, automatic colours are used.}
 }
 \value{
 A named list of plot objects (\code{ggplot2} or \code{pheatmap}).

@@ -52,9 +52,11 @@ rec      <- recoRdseq.input(input_dir)
 rec      <- recoRdseq.preprocess(rec)
 rec      <- recoRdseq.transform(rec, method = "vst")
 rec      <- recoRdseq.DE(rec, de_methods = c("DESeq2", "edgeR"))
-deg      <- recoRdseq.filterDEG(rec, de_method = "DESeq2",
-                                max_adjusted_p_value = 0.05)
-recoRdseq.saveDEG(deg, "DEG_list.csv", file_format = "csv")
+deg      <- recoRdseq.filterDEG(rec, max_adjusted_p_value = 0.05)
+deg_union <- recoRdseq.filterDEG(rec, combine_methods = "union",
+                                 max_adjusted_p_value = 0.05)
+recoRdseq.saveDEG(rec, "DESeq2_full_with_flag.csv", file_format = "csv")
+recoRdseq.saveDEG(deg, "DEG_list.txt", file_format = "txt")
 plots    <- recoRdseq.plot(rec, plot_types = c("bar","pca","volcano"))
 recoRdseq.savePlots(plots, output_dir = "plots", filename_prefix = "recordseq")
 }

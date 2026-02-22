@@ -335,11 +335,64 @@ test_that("recoRdseq.filterDEG accepts SummarizedExperiment input directly", {
   expect_setequal(sig, c("geneA", "geneC"))
 })
 
+test_that("recoRdseq.filterDEG defaults to intersection across available methods", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj = c(0.01, 0.03, 0.2),
+    stringsAsFactors = FALSE
+  )
+  S4Vectors::metadata(rec)$edgeR_results <- data.frame(
+    geneID = c("geneA", "geneC", "geneD"),
+    padj = c(0.02, 0.03, 0.6),
+    stringsAsFactors = FALSE
+  )
+  S4Vectors::metadata(rec)$wilcoxon_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneD"),
+    p.adj = c(0.04, 0.2, 0.04),
+    stringsAsFactors = FALSE
+  )
+
+  sig <- recoRdseq.filterDEG(rec, max_adjusted_p_value = 0.05)
+  expect_equal(sig, "geneA")
+})
+
+test_that("recoRdseq.filterDEG supports union across methods", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj = c(0.01, 0.03, 0.2),
+    stringsAsFactors = FALSE
+  )
+  S4Vectors::metadata(rec)$edgeR_results <- data.frame(
+    geneID = c("geneA", "geneC", "geneD"),
+    padj = c(0.02, 0.03, 0.6),
+    stringsAsFactors = FALSE
+  )
+  S4Vectors::metadata(rec)$wilcoxon_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneD"),
+    p.adj = c(0.04, 0.2, 0.04),
+    stringsAsFactors = FALSE
+  )
+
+  sig <- recoRdseq.filterDEG(
+    rec,
+    combine_methods = "union",
+    max_adjusted_p_value = 0.05
+  )
+  expect_setequal(sig, c("geneA", "geneB", "geneC", "geneD"))
+})
+
 test_that("recoRdseq.filterDEG errors when requested DE method is missing", {
   rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$edgeR_results <- data.frame(
+    geneID = c("geneA", "geneB"),
+    padj = c(0.01, 0.2),
+    stringsAsFactors = FALSE
+  )
   expect_error(
-    recoRdseq.filterDEG(rec, de_method = "DESeq2"),
-    "No DESeq2 results found"
+    recoRdseq.filterDEG(rec, de_methods = "DESeq2"),
+    "No DE results found for method\\(s\\): DESeq2"
   )
 })
 
@@ -362,6 +415,51 @@ test_that("recoRdseq.saveDEG writes csv/txt without row numbers or quotes", {
 
   expect_equal(txt_lines, deg)
   expect_false(any(grepl('\"', txt_lines, fixed = TRUE)))
+})
+
+test_that("recoRdseq.saveDEG exports full DESeq2 table with default DEG flag", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    log2FoldChange = c(1.2, -0.8, 0.4),
+    padj = c(0.01, 0.2, 0.03),
+    stringsAsFactors = FALSE
+  )
+
+  out_file <- tempfile(fileext = ".csv")
+  recoRdseq.saveDEG(rec, out_file, file_format = "csv")
+
+  saved <- utils::read.csv(out_file, check.names = FALSE, stringsAsFactors = FALSE)
+  expect_true(all(c("geneID", "isDEG") %in% colnames(saved)))
+  expect_equal(saved$isDEG[saved$geneID == "geneA"], TRUE)
+  expect_equal(saved$isDEG[saved$geneID == "geneB"], FALSE)
+  expect_equal(saved$isDEG[saved$geneID == "geneC"], TRUE)
+})
+
+test_that("recoRdseq.saveDEG marks a provided custom DEG list on the full DE table", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    log2FoldChange = c(1.2, -0.8, 0.4),
+    padj = c(0.01, 0.2, 0.03),
+    stringsAsFactors = FALSE
+  )
+  custom_deg <- c("geneB")
+
+  out_file <- tempfile(fileext = ".txt")
+  recoRdseq.saveDEG(
+    custom_deg,
+    out_file,
+    file_format = "txt",
+    recordseq_data = rec,
+    deg_flag_column = "is_custom_deg"
+  )
+
+  saved <- utils::read.delim(out_file, check.names = FALSE, stringsAsFactors = FALSE)
+  expect_true(all(c("geneID", "is_custom_deg") %in% colnames(saved)))
+  expect_equal(saved$is_custom_deg[saved$geneID == "geneA"], FALSE)
+  expect_equal(saved$is_custom_deg[saved$geneID == "geneB"], TRUE)
+  expect_equal(saved$is_custom_deg[saved$geneID == "geneC"], FALSE)
 })
 
 test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
@@ -396,6 +494,75 @@ test_that("recoRdseq.plot bar is a ggplot object", {
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = "Condition")
   expect_s3_class(plots$bar, "gg")
+})
+
+test_that("recoRdseq.plot supports faceting by multiple color_by and bar_value columns", {
+  rec <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  plots <- recoRdseq.plot(
+    rec_pp,
+    plot_types = "bar",
+    color_by = c("Condition", "identifiedSpacers"),
+    bar_value = c("genomeCounts", "uniqueSpacers")
+  )
+  expect_s3_class(plots$bar, "gg")
+  expect_true(inherits(plots$bar$facet, "FacetGrid") || inherits(plots$bar$facet, "FacetWrap"))
+})
+
+test_that("recoRdseq.plot heatmap supports DEG and custom feature sources", {
+  skip_if_not_installed("pheatmap")
+  rec <- make_synthetic_rec()
+  custom_features <- rownames(assay(rec, "genomeCounts"))[1:12]
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = custom_features,
+    padj = seq(0.001, 0.012, length.out = length(custom_features)),
+    stringsAsFactors = FALSE
+  )
+
+  p_custom <- recoRdseq.plot(
+    rec,
+    plot_types = "heatmap",
+    color_by = "condition",
+    heatmap_feature_source = "custom",
+    heatmap_custom_features = custom_features
+  )
+  expect_true(inherits(p_custom$heatmap, "pheatmap"))
+
+  p_deg <- recoRdseq.plot(
+    rec,
+    plot_types = "heatmap",
+    color_by = "condition",
+    heatmap_feature_source = "deg",
+    heatmap_de_methods = "DESeq2",
+    heatmap_max_adjusted_p_value = 0.05
+  )
+  expect_true(inherits(p_deg$heatmap, "pheatmap"))
+})
+
+test_that("recoRdseq.plot volcano shows all available comparisons", {
+  rec <- make_synthetic_rec()
+  n_genes <- nrow(assay(rec, "genomeCounts"))
+  S4Vectors::metadata(rec)$DESeq2_results <- data.frame(
+    geneID = rownames(assay(rec, "genomeCounts")),
+    log2FoldChange = stats::rnorm(n_genes),
+    padj = stats::runif(n_genes),
+    log2FoldChange.drug_vs_control = stats::rnorm(n_genes),
+    padj.drug_vs_control = stats::runif(n_genes),
+    stringsAsFactors = FALSE
+  )
+
+  plots <- recoRdseq.plot(
+    rec,
+    plot_types = "volcano",
+    color_by = "condition",
+    volcano_de_method = "DESeq2"
+  )
+  expect_s3_class(plots$volcano, "gg")
+  expect_true("comparison" %in% colnames(plots$volcano$data))
+  expect_setequal(
+    unique(as.character(plots$volcano$data$comparison)),
+    c("overall", "drug_vs_control")
+  )
 })
 
 test_that("recoRdseq.plot stops on non-SE input", {

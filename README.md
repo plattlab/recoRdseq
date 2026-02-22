@@ -331,28 +331,36 @@ In practical terms, edgeR models count variability and tests whether groups
 show consistent gene-level differences after accounting for library size and
 mean-variance dependence.
 
-### Wilcoxon strategy (especially for non-comparable distributions)
+### Wilcoxon strategy (when groups are distributionally mismatched)
 
-The Wilcoxon path is explicitly tailored for sparse Record-seq style data.
+In some Record-seq datasets, one condition is highly sparse (many more zeros
+than the other condition). In these cases, negative-binomial model assumptions
+may fit poorly, and variance-stabilizing transforms may still leave one group
+with a visibly different distribution.
 
-Key properties:
+A practical indicator is the KS-based distribution warning from
+`recoRdseq.transform()`. When this happens, `de_methods = "wilcoxon"` is often
+the safer primary analysis because it is non-parametric (rank-based) and does
+not assume a specific count distribution.
 
-- Requires exactly 2 groups in `compare_by` (or fallback group column).
-- Operates on the `genomeCounts` assay and applies its own internal normalization.
-- Performs internal normalization before testing:
-  - primary: DESeq2 size factors (`type = "poscounts"`)
-  - fallback: total-count median scaling if size-factor estimation fails
-- Computes per-gene log2 fold change from group medians (with pseudocount).
-- Implements sparse-group exclusion logic:
-  - excludes genes all-zero in both groups
-  - identifies the globally sparser group (higher zero fraction)
-  - among genes zero only in sparse group, excludes those with low median in the other group according to `wilcoxon_exclude_percentile`
+How Wilcoxon is implemented in `recoRdseq`:
 
-Output includes:
+- It uses the `genomeCounts` assay (not `normCounts`) and normalizes internally.
+- Normalization is DESeq2 size factors with `type = "poscounts"`; if that
+  fails, it falls back to total-count median scaling.
+- For each gene, it runs a two-group Wilcoxon rank-sum test independently.
+- P-values are adjusted with Benjamini-Hochberg FDR.
+- It reports log2 fold change from group medians with pseudocount `0.5`.
+- It applies a sparsity-aware exclusion rule to reduce low-information noise:
+  - genes that are all-zero in both groups are excluded
+  - the globally sparser group is identified (higher zero fraction)
+  - genes that are all-zero only in the sparse group are excluded when the
+    median in the other group is in the lowest `n`th percentile
+    (`wilcoxon_exclude_percentile`, default `50`)
 
-- `excluded` (logical)
-- `exclude_reason`
-- `p.value`, `padj`, `log2FoldChange`
+This exclusion rule keeps the test focused on genes with enough evidence of
+potential differential abundance, instead of genes dominated by structural
+sparsity.
 
 Wilcoxon log2 fold-change used in output:
 
@@ -364,17 +372,8 @@ log2FC_g =
 
 with default pseudocount `c = 0.5`.
 
-The sparsity-aware exclusion rule is also important:
-
-```text
-1) always exclude genes that are all-zero in both groups
-2) identify the globally sparser group (higher zero fraction)
-3) among genes all-zero only in the sparse group, exclude low-signal genes in
-   the other group using wilcoxon_exclude_percentile
-```
-
-Multiple testing uses Benjamini-Hochberg FDR adjustment on the tested
-Wilcoxon p-values.
+Output table includes `log2FoldChange`, `p.value`, `padj`, `excluded`, and
+`exclude_reason`.
 
 ### Recommended DE decision workflow
 
@@ -407,123 +406,19 @@ deg_union <- recoRdseq.filterDEG(
 
 ## Plotting Options
 
-There are two plotting APIs:
+Plotting is available through dedicated functions and a unified wrapper.
 
-1. split dedicated plotting functions (recommended for readability)
-2. unified wrapper `recoRdseq.plot()` (legacy-all-in-one style)
+Dedicated functions:
 
-### 1) Dedicated plotting functions
+- `recoRdseq.plotStats()`
+- `recoRdseq.plotFeatures()`
+- `recoRdseq.plotPCA()`
+- `recoRdseq.plotUMAP()`
+- `recoRdseq.plotHeatmap()`
 
-#### `recoRdseq.plotStats()`
+Unified wrapper:
 
-Group-level summary bars for sample-level metrics.
-
-- Bars: mean per group
-- Error bars: thin SE bars
-- Points: individual samples
-- Supports multiple metrics via `bar_value`
-- Supports multi-facet grouping via multiple `color_by` columns
-
-For each group, bars display the sample mean
-and thin error bars display standard error; individual samples are shown as
-jittered points.
-
-```r
-p_stats <- recoRdseq.plotStats(
-  rec_de,
-  color_by = "Condition",
-  bar_value = c("genomeCounts", "identifiedSpacers")
-)
-```
-
-#### `recoRdseq.plotFeatures()`
-
-Feature-level distributions by group.
-
-- Boxplots per group
-- Jittered points for individual samples
-- Multiple features can be faceted
-- Uses normalized/transformed counts by default (`normCounts` if present)
-- Override assay with `feature_data_assay`
-
-```r
-features <- c("geneA", "geneB", "geneC")
-p_features <- recoRdseq.plotFeatures(
-  rec_de,
-  feature_ids = features,
-  color_by = "Condition",
-  feature_data_assay = "normCounts"  # default behavior if available
-)
-```
-
-#### `recoRdseq.plotPCA()`
-
-- PCA of selected assay (`data_assay`)
-- `top_variable_features` prefiltering option
-- supports faceting via multiple `color_by`
-
-Axis labels report explained variance:
-
-```r
-p_pca <- recoRdseq.plotPCA(rec_de, color_by = "Condition", top_variable_features = 400)
-```
-
-#### `recoRdseq.plotUMAP()`
-
-- UMAP of selected assay (`data_assay`)
-- `top_variable_features` prefiltering option
-- Seurat-style axis arrows (`UMAP1`, `UMAP2`) at bottom-left
-
-```r
-p_umap <- recoRdseq.plotUMAP(rec_de, color_by = "Condition", top_variable_features = 400)
-```
-
-#### `recoRdseq.plotHeatmap()`
-
-- clustered heatmap using selected assay (`data_assay`)
-- feature source options:
-  - `top_variable`
-  - `deg` (from `recoRdseq.filterDEG`)
-  - `custom`
-- supports:
-  - `heatmap_de_methods`
-  - `heatmap_combine_methods` (`intersect` / `union`)
-  - `heatmap_max_adjusted_p_value`
-  - `heatmap_top_n`
-  - `heatmap_n_features`
-
-When `scale = "row"` (default in plotting), each feature row is centered and
-scaled across samples before clustering.
-
-```r
-p_heatmap <- recoRdseq.plotHeatmap(
-  rec_de,
-  color_by = "Condition",
-  heatmap_feature_source = "deg",
-  heatmap_de_methods = c("DESeq2", "edgeR"),
-  heatmap_combine_methods = "intersect",
-  heatmap_max_adjusted_p_value = 0.05,
-  heatmap_n_features = 30
-)
-```
-
-### 2) Unified wrapper: `recoRdseq.plot()`
-
-Still supported when you want several plot objects at once:
-
-- `bar`, `feature_bar`, `pca`, `umap`, `heatmap`, `volcano`
-
-Volcano plotting is currently available through this wrapper (`plot_types = "volcano"`).
-
-```r
-plots <- recoRdseq.plot(
-  rec_de,
-  plot_types = c("bar", "feature_bar", "pca", "umap", "heatmap", "volcano"),
-  color_by = "Condition",
-  feature_ids = c("geneA", "geneB"),
-  volcano_de_method = "DESeq2"
-)
-```
+- `recoRdseq.plot()` with `plot_types` (including volcano support)
 
 ## DEG Filtering and Export
 

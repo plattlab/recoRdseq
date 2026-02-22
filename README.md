@@ -167,28 +167,14 @@ Within each replicate group (minimum size controlled by `min_samples_per_group`)
 
 Candidate outliers are identified by `outlier_z_threshold`.
 
-Mathematically, for count matrix $C_{g i}$ (feature $g$, sample $i$), the per-sample
-library size is:
+The modified (median/MAD) z-score used for robust outlier detection can be written as:
 
-$$
-L_i = \sum_g C_{g i}.
-$$
+```text
+L_i = sum_g C_{g,i}
+z_i(median) = (L_i - median(L_r)) / (1.4826 * MAD(L_r))
+```
 
-For a replicate group $r$:
-
-- mean/SD standardization:
-
-$$
-z_i^{(\text{mean})} = \frac{L_i - \bar{L}_r}{s_r}
-$$
-
-where $\bar{L}_r$ and $s_r$ are the group mean and SD.
-
-- median/MAD standardization:
-
-$$
-z_i^{(\text{median})} = \frac{L_i - \operatorname{median}(L_r)}{1.4826 \cdot \operatorname{MAD}(L_r)}.
-$$
+This is less influenced by extreme values than mean/SD standardization.
 
 ### Low-side default and the 25% deficit gate
 
@@ -205,21 +191,16 @@ and `deficit >= outlier_min_deficit_fraction`
 
 Default: `outlier_min_deficit_fraction = 0.25` (the 25% deficit rule).
 
-Using notation, define threshold $z_{\max} = \texttt{outlier\_z\_threshold}$ and
-$\delta = \texttt{outlier\_min\_deficit\_fraction}$.
+Let `z_max = outlier_z_threshold` and `delta = outlier_min_deficit_fraction`.
+The removal rule is:
 
-Low-side candidate rule:
+```text
+d_i = (mu_r - L_i) / mu_r
+remove sample i only if:
+  z_i < -|z_max|  and  d_i >= delta
+```
 
-$$
-z_i < -\left|z_{\max}\right|.
-$$
-
-Deficit gate:
-
-$$
-d_i = \frac{\mu_r - L_i}{\mu_r}, \quad \mu_r = \operatorname{mean}(L_r), \quad
-\text{remove only if } d_i \ge \delta.
-$$
+where `mu_r` is the group mean library size.
 
 This prevents mild low-z fluctuations from being removed unless they are meaningfully depleted.
 
@@ -253,30 +234,6 @@ Use `recoRdseq.transform()`.
 - `"log2"`: direct log2(count + 1)
 - `"rtcas1"` / `"cas2"`: plasmid feature-normalized scaling + log2
 
-Selected method formulas (where appropriate):
-
-- direct log transform:
-
-$$
-T_{g i} = \log_2(C_{g i} + 1)
-$$
-
-- total-count normalization (`totalCount`), with $L_i = \sum_g C_{g i}$ and
-$\tilde{L} = \operatorname{median}_i(L_i)$:
-
-$$
-\widetilde{C}_{g i} = \frac{C_{g i}}{L_i}\,\tilde{L}, \qquad
-T_{g i} = \log_2(\widetilde{C}_{g i} + 1)
-$$
-
-- RT-Cas feature normalization (`rtcas1`/`cas2`), where $P_i$ is the matched
-plasmid feature count and $\tilde{P} = \operatorname{median}_i(P_i)$:
-
-$$
-\widetilde{C}_{g i} = \frac{C_{g i}}{P_i}\,\tilde{P}, \qquad
-T_{g i} = \log_2(\widetilde{C}_{g i} + 1)
-$$
-
 ### Group-aware normalization context (`normalize_by`)
 
 `normalize_by` has two roles:
@@ -297,21 +254,16 @@ For each pair of groups:
 3. run `ks.test()` between those vectors
 4. if `D > 0.25`, emit a warning
 
-For group pair $(a,b)$, let:
+Implementation formula:
 
-$$
-m_{g,a} = \operatorname{median}_{i \in a}(T_{g i}), \qquad
-m_{g,b} = \operatorname{median}_{i \in b}(T_{g i})
-$$
+```text
+m_{g,a} = median_{i in a}(T_{g,i})
+m_{g,b} = median_{i in b}(T_{g,i})
+D_ab    = sup_x |F_a(x) - F_b(x)|
+warn if D_ab > 0.25
+```
 
-and empirical CDFs $F_a(x), F_b(x)$ from vectors $\{m_{g,a}\}_g$ and
-$\{m_{g,b}\}_g$. The KS statistic is:
-
-$$
-D_{a b} = \sup_x \left|F_a(x) - F_b(x)\right|.
-$$
-
-A warning is emitted when $D_{a b} > 0.25$.
+where `F_a` and `F_b` are empirical CDFs of the gene-level median vectors.
 
 Warning format:
 
@@ -358,32 +310,6 @@ Behavior notes:
 - test strategy is explicitly user-controlled through `deseq2_test` (no automatic Wald/LRT switching)
 - character covariates in metadata are converted to factors before model fitting
 
-DESeq2 GLM (conceptual form):
-
-$$
-K_{g i} \sim \operatorname{NB}(\mu_{g i}, \alpha_g), \qquad
-\mu_{g i} = s_i q_{g i}, \qquad
-\log(q_{g i}) = x_i^\top \beta_g
-$$
-
-where $s_i$ is the sample size factor, $x_i$ is the design row for sample $i$,
-and $\beta_g$ are gene-specific coefficients.
-
-Test statistics:
-
-- Wald mode tests coefficient-level nulls such as
-$H_0: \beta_{g,j}=0$ using
-
-$$
-W_{g,j} = \frac{\hat{\beta}_{g,j}}{\operatorname{SE}(\hat{\beta}_{g,j})}
-$$
-
-- LRT mode compares full vs reduced models:
-
-$$
-\Lambda_g = 2\,\big(\ell_g^{\text{full}} - \ell_g^{\text{reduced}}\big).
-$$
-
 ### edgeR strategy
 
 - Uses `glmQLFit` + `glmQLFTest`
@@ -419,13 +345,22 @@ Output includes:
 
 Wilcoxon log2 fold-change used in output:
 
-$$
-\log_2\mathrm{FC}_g =
-\log_2\big(\operatorname{median}_{i \in G_2}(\widetilde{C}_{g i}) + c\big) -
-\log_2\big(\operatorname{median}_{i \in G_1}(\widetilde{C}_{g i}) + c\big)
-$$
+```text
+log2FC_g =
+  log2( median_{i in G2}(C~_{g,i}) + c ) -
+  log2( median_{i in G1}(C~_{g,i}) + c )
+```
 
-with default pseudocount $c=0.5$.
+with default pseudocount `c = 0.5`.
+
+The sparsity-aware exclusion rule is also important:
+
+```text
+1) always exclude genes that are all-zero in both groups
+2) identify the globally sparser group (higher zero fraction)
+3) among genes all-zero only in the sparse group, exclude low-signal genes in
+   the other group using wilcoxon_exclude_percentile
+```
 
 Multiple testing uses Benjamini-Hochberg FDR adjustment on the tested
 Wilcoxon p-values.
@@ -478,15 +413,9 @@ Group-level summary bars for sample-level metrics.
 - Supports multiple metrics via `bar_value`
 - Supports multi-facet grouping via multiple `color_by` columns
 
-For each group $g$, bars display the sample mean
-$\bar{y}_g = \frac{1}{n_g}\sum_{i \in g} y_i$ and thin error bars display
-standard error:
-
-$$
-\operatorname{SE}_g = \frac{s_g}{\sqrt{n_g}}
-$$
-
-where $s_g$ is the within-group sample SD.
+For each group, bars display the sample mean
+and thin error bars display standard error; individual samples are shown as
+jittered points.
 
 ```r
 p_stats <- recoRdseq.plotStats(
@@ -524,13 +453,6 @@ p_features <- recoRdseq.plotFeatures(
 
 Axis labels report explained variance:
 
-$$
-\%\operatorname{Var}(\mathrm{PC}_k) =
-100 \times \frac{\lambda_k}{\sum_j \lambda_j}
-$$
-
-where $\lambda_k$ is the variance (eigenvalue) of component $k$.
-
 ```r
 p_pca <- recoRdseq.plotPCA(rec_de, color_by = "Condition", top_variable_features = 400)
 ```
@@ -559,12 +481,8 @@ p_umap <- recoRdseq.plotUMAP(rec_de, color_by = "Condition", top_variable_featur
   - `heatmap_top_n`
   - `heatmap_n_features`
 
-When `scale = "row"` (default in plotting), each feature row is standardized
-across samples as:
-
-$$
-z_{g i} = \frac{x_{g i} - \bar{x}_g}{s_g}.
-$$
+When `scale = "row"` (default in plotting), each feature row is centered and
+scaled across samples before clustering.
 
 ```r
 p_heatmap <- recoRdseq.plotHeatmap(
@@ -586,15 +504,6 @@ Still supported when you want several plot objects at once:
 
 Volcano plotting is currently available through this wrapper (`plot_types = "volcano"`).
 
-Volcano axes and thresholds:
-
-$$
-x = \log_2\mathrm{FC}, \qquad y = -\log_{10}(\mathrm{padj})
-$$
-
-with decision thresholds
-$\mathrm{padj} < \alpha$ and $\left|\log_2\mathrm{FC}\right| > \tau$.
-
 ```r
 plots <- recoRdseq.plot(
   rec_de,
@@ -610,19 +519,6 @@ plots <- recoRdseq.plot(
 ### Filter DEGs
 
 `recoRdseq.filterDEG()` defaults to intersection across available DE methods when given a `SummarizedExperiment`.
-
-If $G_m$ is the DEG set from method $m$:
-
-- default (intersection): $G = \bigcap_m G_m$
-- optional union: $G = \bigcup_m G_m$
-
-With p-value thresholding, a gene $g$ is retained by a method when:
-
-$$
-\mathrm{padj}_g < \alpha
-$$
-
-where $\alpha = \texttt{max\_adjusted\_p\_value}$.
 
 ```r
 deg_default <- recoRdseq.filterDEG(rec_de, max_adjusted_p_value = 0.05)

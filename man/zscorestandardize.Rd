@@ -7,14 +7,20 @@
 zscorestandardize(x, method = "mean")
 }
 \arguments{
-\item{x}{Input vector or matrix.}
+\item{x}{A numeric vector or matrix.}
 
-\item{method}{The method for standardization, either 'mean' or 'median'. Default is 'mean'.}
+\item{method}{The standardization method: \code{"mean"} (default) uses
+\eqn{(x - \bar{x}) / sd(x)}; \code{"median"} uses the median absolute
+deviation (MAD) for robustness to outliers.}
 }
 \value{
-Z-score standardized input.
+A numeric vector or matrix of z-score standardized values.
 }
 \description{
-This function takes in a numeric vector or matrix and calculates z-score standardized values.
-If the variance (or MAD) is zero, it returns zeros for that group.
+Calculates z-score standardized values for a numeric vector or matrix,
+using either the mean or median as the measure of central tendency.
+}
+\examples{
+zscorestandardize(c(1, 2, 3, 4, 5))
+zscorestandardize(c(1, 2, 3, 4, 5), method = "median")
 }

@@ -1,0 +1,387 @@
+## tests/testthat/test-recoRdseq.R
+
+library(testthat)
+library(recoRdseq)
+library(SummarizedExperiment)
+library(S4Vectors)
+
+# ── Shared fixture ─────────────────────────────────────────────────────────────
+input_dir <- system.file("extdata", package = "recoRdseq")
+
+make_synthetic_rec <- function() {
+  set.seed(42)
+  n_genes <- 120
+  n_samples <- 8
+  counts <- matrix(
+    rnbinom(n_genes * n_samples, mu = 80, size = 2),
+    nrow = n_genes,
+    ncol = n_samples
+  )
+  counts[1:10, 5:8] <- counts[1:10, 5:8] + 40
+  rownames(counts) <- paste0("gene", seq_len(n_genes))
+  colnames(counts) <- paste0("s", seq_len(n_samples))
+  meta <- S4Vectors::DataFrame(
+    condition = rep(c("control group", "drug-A"), each = 4),
+    batch = rep(c(1, 1, 2, 2), 2),
+    row.names = colnames(counts)
+  )
+  SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = meta
+  )
+}
+
+# ── zscorestandardize ──────────────────────────────────────────────────────────
+test_that("zscorestandardize returns zero-mean unit-variance output", {
+  x <- c(1, 2, 3, 4, 5)
+  z <- zscorestandardize(x)
+  expect_equal(round(mean(z), 10), 0)
+  expect_equal(round(sd(z), 10), 1)
+})
+
+test_that("zscorestandardize median method works", {
+  x <- c(1, 2, 3, 4, 100)          # outlier present
+  z_mean   <- zscorestandardize(x, method = "mean")
+  z_median <- zscorestandardize(x, method = "median")
+  # MAD-based is more robust: outlier z-score should be higher under mean method
+  expect_gt(abs(z_mean[5]), abs(z_median[5]))
+})
+
+test_that("zscorestandardize handles constant vectors", {
+  expect_equal(zscorestandardize(c(5, 5, 5)), c(0, 0, 0))
+})
+
+test_that("zscorestandardize rejects non-numeric input", {
+  expect_error(zscorestandardize(c("a", "b")))
+})
+
+# ── recoRdseq.input ────────────────────────────────────────────────────────────
+test_that("recoRdseq.input returns a SummarizedExperiment", {
+  rec <- recoRdseq.input(input_dir)
+  expect_s4_class(rec, "SummarizedExperiment")
+})
+
+test_that("recoRdseq.input creates genomeCounts assay", {
+  rec <- recoRdseq.input(input_dir)
+  expect_true("genomeCounts" %in% assayNames(rec))
+})
+
+test_that("recoRdseq.input colData matches count column names", {
+  rec <- recoRdseq.input(input_dir)
+  expect_identical(rownames(colData(rec)), colnames(assay(rec, "genomeCounts")))
+})
+
+test_that("recoRdseq.input stops on missing genomeCounts", {
+  expect_error(recoRdseq.input(tempdir()))
+})
+
+# ── recoRdseq.preprocess ──────────────────────────────────────────────────────
+test_that("recoRdseq.preprocess returns a SummarizedExperiment", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  expect_s4_class(rec_pp, "SummarizedExperiment")
+})
+
+test_that("recoRdseq.preprocess removes samples below min_sample_counts", {
+  rec    <- recoRdseq.input(input_dir)
+  # Use a very high threshold so at least some samples are dropped
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1e9)
+  expect_lt(ncol(rec_pp), ncol(rec))
+})
+
+test_that("recoRdseq.preprocess removes lowest-expressed features", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(
+    rec,
+    min_sample_counts = 1000,
+    remove_low_count_feature_percent = 10
+  )
+  expect_lt(nrow(rec_pp), nrow(rec))
+})
+
+test_that("recoRdseq.preprocess stops on non-SE input", {
+  expect_error(recoRdseq.preprocess(list()), "SummarizedExperiment")
+})
+
+test_that("recoRdseq.preprocess detects low-depth outliers using automatic replicate groups", {
+  rec <- recoRdseq.input(input_dir)
+  mat <- assay(rec, "genomeCounts")
+  mat[, "sample1"] <- 0
+  assay(rec, "genomeCounts") <- mat
+
+  rec_pp <- recoRdseq.preprocess(
+    rec,
+    min_sample_counts = 0,
+    outlier_z_threshold = 2,
+    min_samples_per_group = 3
+  )
+  expect_true("sample1" %in% S4Vectors::metadata(rec_pp)$outliers)
+})
+
+test_that("recoRdseq.preprocess validates group_by columns", {
+  rec <- recoRdseq.input(input_dir)
+  expect_error(
+    recoRdseq.preprocess(rec, min_sample_counts = 0, group_by = "missing_col"),
+    "group_by columns not found"
+  )
+})
+
+test_that("recoRdseq.preprocess applies configurable deficit gate for low outliers", {
+  counts <- matrix(
+    c(
+      rep(85, 5),   # s1 (controlled low sample)
+      rep(100, 5),  # s2
+      rep(102, 5),  # s3
+      rep(98, 5),   # s4
+      rep(101, 5),  # s5
+      rep(99, 5)    # s6
+    ),
+    nrow = 5,
+    byrow = FALSE
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- paste0("s", seq_len(ncol(counts)))
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = rep("A", ncol(counts)),
+      row.names = colnames(counts)
+    )
+  )
+
+  rec_with_gate <- recoRdseq.preprocess(
+    rec,
+    min_sample_counts = 0,
+    outlier_z_threshold = 0,
+    group_by = "condition",
+    outlier_min_deficit_fraction = 0.25
+  )
+  expect_false("s1" %in% S4Vectors::metadata(rec_with_gate)$outliers)
+
+  rec_no_gate <- recoRdseq.preprocess(
+    rec,
+    min_sample_counts = 0,
+    outlier_z_threshold = 0,
+    group_by = "condition",
+    outlier_min_deficit_fraction = 0
+  )
+  expect_true("s1" %in% S4Vectors::metadata(rec_no_gate)$outliers)
+})
+
+# ── recoRdseq.transform ───────────────────────────────────────────────────────
+test_that("recoRdseq.transform totalCount adds normCounts assay", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  rec_tc <- recoRdseq.transform(rec_pp, method = "totalCount")
+  expect_true("normCounts" %in% assayNames(rec_tc))
+})
+
+test_that("recoRdseq.transform log2 produces finite non-negative values", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  rec_l2 <- recoRdseq.transform(rec_pp, method = "log2")
+  norm_mat <- assay(rec_l2, "normCounts")
+  expect_true(all(is.finite(norm_mat)))
+  expect_true(all(norm_mat >= 0))
+})
+
+test_that("recoRdseq.transform tmm adds normCounts assay", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  rec_t  <- recoRdseq.transform(rec_pp, method = "tmm")
+  expect_true("normCounts" %in% assayNames(rec_t))
+})
+
+test_that("recoRdseq.transform rejects unknown method", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  expect_error(recoRdseq.transform(rec_pp, method = "unknown"))
+})
+
+test_that("recoRdseq.transform validates normalize_by", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  expect_error(
+    recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "missing_group"),
+    "normalize_by column not found"
+  )
+})
+
+# ── recoRdseq.DE ───────────────────────────────────────────────────────────────
+test_that("recoRdseq.DE supports explicit DESeq2 Wald tests with covariates", {
+  skip_if_not_installed("DESeq2")
+  rec <- make_synthetic_rec()
+  rec_de <- recoRdseq.DE(
+    rec,
+    model_design = "~batch + condition",
+    de_methods = "DESeq2",
+    compare_by = "condition",
+    deseq2_test = "Wald"
+  )
+  res <- S4Vectors::metadata(rec_de)$DESeq2_results
+  expect_true(is.data.frame(res))
+  expect_true("padj" %in% colnames(res))
+  expect_true(any(grepl("^log2FoldChange", colnames(res))))
+})
+
+test_that("recoRdseq.DE supports explicit DESeq2 LRT", {
+  skip_if_not_installed("DESeq2")
+  rec <- make_synthetic_rec()
+  rec_de <- recoRdseq.DE(
+    rec,
+    model_design = "~batch + condition",
+    de_methods = "DESeq2",
+    compare_by = "condition",
+    deseq2_test = "LRT",
+    lrt_reduced_model = "~batch"
+  )
+  res <- S4Vectors::metadata(rec_de)$DESeq2_results
+  expect_true(is.data.frame(res))
+  expect_true(all(c("pvalue", "padj") %in% colnames(res)))
+})
+
+test_that("recoRdseq.DE supports edgeR coefficient selection", {
+  skip_if_not_installed("edgeR")
+  rec <- make_synthetic_rec()
+  coef_name <- grep(
+    "^condition",
+    colnames(stats::model.matrix(~ batch + condition, data = as.data.frame(colData(rec)))),
+    value = TRUE
+  )[1]
+  rec_de <- recoRdseq.DE(
+    rec,
+    model_design = "~batch + condition",
+    de_methods = "edgeR",
+    edger_coefficient = coef_name
+  )
+  res <- S4Vectors::metadata(rec_de)$edgeR_results
+  expect_true(is.data.frame(res))
+  expect_true("padj" %in% colnames(res))
+})
+
+# ── recoRdseq.filterDEG ───────────────────────────────────────────────────────
+test_that("recoRdseq.filterDEG filters by max_adjusted_p_value correctly", {
+  fake_de <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj   = c(0.01, 0.06, 0.001),
+    stringsAsFactors = FALSE
+  )
+  sig <- recoRdseq.filterDEG(fake_de, max_adjusted_p_value = 0.05)
+  expect_setequal(sig, c("geneA", "geneC"))
+})
+
+test_that("recoRdseq.filterDEG top_n overrides max_adjusted_p_value filter", {
+  fake_de <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj   = c(0.01, 0.06, 0.001),
+    stringsAsFactors = FALSE
+  )
+  top2 <- recoRdseq.filterDEG(fake_de, top_n = 2)
+  expect_length(top2, 2)
+  # Best two by padj order: geneC (0.001), geneA (0.01)
+  expect_equal(top2[1], "geneC")
+})
+
+test_that("recoRdseq.filterDEG stops on missing padj column", {
+  bad_df <- data.frame(gene = "x", pvalue = 0.01)
+  expect_error(recoRdseq.filterDEG(bad_df))
+})
+
+test_that("recoRdseq.filterDEG truncates top-n safely", {
+  fake_de <- data.frame(
+    geneID = c("geneA", "geneB"),
+    padj = c(0.3, 0.1),
+    stringsAsFactors = FALSE
+  )
+  top5 <- recoRdseq.filterDEG(fake_de, top_n = 5)
+  expect_equal(top5, c("geneB", "geneA"))
+  expect_false(any(is.na(top5)))
+})
+
+test_that("recoRdseq.filterDEG validates max_adjusted_p_value and top_n inputs", {
+  fake_de <- data.frame(geneID = "geneA", padj = 0.1)
+  expect_error(
+    recoRdseq.filterDEG(fake_de, max_adjusted_p_value = -0.1),
+    "between 0 and 1"
+  )
+  expect_error(recoRdseq.filterDEG(fake_de, top_n = 0), "positive integer")
+})
+
+test_that("recoRdseq.filterDEG accepts SummarizedExperiment input directly", {
+  rec <- make_synthetic_rec()
+  fake_res <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj = c(0.01, 0.2, 0.04),
+    stringsAsFactors = FALSE
+  )
+  S4Vectors::metadata(rec)$DESeq2_results <- fake_res
+  sig <- recoRdseq.filterDEG(rec, de_method = "DESeq2", max_adjusted_p_value = 0.05)
+  expect_setequal(sig, c("geneA", "geneC"))
+})
+
+test_that("recoRdseq.filterDEG errors when requested DE method is missing", {
+  rec <- make_synthetic_rec()
+  expect_error(
+    recoRdseq.filterDEG(rec, de_method = "DESeq2"),
+    "No DESeq2 results found"
+  )
+})
+
+# ── save helpers ───────────────────────────────────────────────────────────────
+test_that("recoRdseq.saveDEG writes csv/txt without row numbers or quotes", {
+  deg <- c("geneA", "geneB")
+  csv_file <- tempfile(fileext = ".csv")
+  txt_file <- tempfile(fileext = ".txt")
+
+  recoRdseq.saveDEG(deg, csv_file, file_format = "csv")
+  recoRdseq.saveDEG(deg, txt_file, file_format = "txt")
+
+  csv_lines <- readLines(csv_file, warn = FALSE)
+  txt_lines <- readLines(txt_file, warn = FALSE)
+
+  expect_equal(csv_lines[1], "geneID")
+  expect_true("geneA" %in% csv_lines)
+  expect_true("geneB" %in% csv_lines)
+  expect_false(any(grepl('\"', csv_lines, fixed = TRUE)))
+
+  expect_equal(txt_lines, deg)
+  expect_false(any(grepl('\"', txt_lines, fixed = TRUE)))
+})
+
+test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
+  p <- ggplot2::ggplot(
+    data.frame(x = 1:3, y = c(2, 1, 3)),
+    ggplot2::aes(x = x, y = y)
+  ) + ggplot2::geom_point()
+
+  out_dir <- tempfile(pattern = "recordseq_plots_")
+  saved <- recoRdseq.savePlots(
+    plot_objects = list(scatter = p),
+    output_dir = out_dir,
+    filename_prefix = "testplot"
+  )
+
+  expect_true(length(saved) == 1)
+  expect_true(file.exists(saved[1]))
+  expect_match(basename(saved[1]), "^testplot_scatter\\.pdf$")
+})
+
+# ── recoRdseq.plot (fast, bar + pca only) ────────────────────────────────────
+test_that("recoRdseq.plot returns a list with requested plot types", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  plots  <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+  expect_type(plots, "list")
+  expect_named(plots, c("bar", "pca"))
+})
+
+test_that("recoRdseq.plot bar is a ggplot object", {
+  rec    <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = "Condition")
+  expect_s3_class(plots$bar, "gg")
+})
+
+test_that("recoRdseq.plot stops on non-SE input", {
+  expect_error(recoRdseq.plot(list()), "SummarizedExperiment")
+})

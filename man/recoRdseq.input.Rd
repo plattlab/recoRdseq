@@ -4,22 +4,38 @@
 \alias{recoRdseq.input}
 \title{Create SummarizedExperiment Object}
 \usage{
-recoRdseq.input(genomeCounts, metaData = NULL, summaryStats = NULL, plasmidCounts = NULL)
+recoRdseq.input(
+  genome_counts,
+  sample_metadata = NULL,
+  sample_summary = NULL,
+  plasmid_counts = NULL
+)
 }
 \arguments{
-\item{genomeCounts}{Path to the genome counts file, or a directory containing \code{genomeCounts.txt} and related inputs.}
+\item{genome_counts}{Path to the genome counts file (tab-delimited), or a
+directory containing \file{genomeCounts.txt} and related inputs.}
 
-\item{metaData}{Metadata as a data.frame (rownames are sample names), or a path to a metadata file. If \code{genomeCounts} is a directory, this can be omitted when a metadata file is present.}
+\item{sample_metadata}{Metadata as a \code{data.frame} (rownames are sample names),
+or a path to a metadata file. May be omitted when \code{genomeCounts} is a
+directory that contains a metadata file.}
 
-\item{summaryStats}{Optional path to a summary statistics file.}
+\item{sample_summary}{Optional path to a per-sample summary statistics file.}
 
-\item{plasmidCounts}{Optional path to a plasmid counts file.}
+\item{plasmid_counts}{Optional path to a plasmid counts file.}
 }
 \value{
-A SummarizedExperiment object containing genome counts as assays and metadata as colData.
+A \linkS4class{SummarizedExperiment} containing genome counts as
+  assays and metadata as \code{colData}.
 }
 \description{
-This function reads genome counts, metadata, and optionally summary statistics and plasmid counts.
-It creates a SummarizedExperiment object with genomeCounts as an assay. Plasmid counts are stored
-in metadata and added as an assay only when their feature rows match genomeCounts.
+Reads genome counts, metadata, and optionally summary statistics and plasmid
+counts, returning a \linkS4class{SummarizedExperiment} with \code{genomeCounts}
+as the primary assay. Plasmid counts are stored in \code{metadata()} and
+added as a second assay only when their feature rows match those of
+\code{genomeCounts}.
+}
+\examples{
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+rec
 }

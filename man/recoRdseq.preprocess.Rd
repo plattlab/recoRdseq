@@ -4,21 +4,61 @@
 \alias{recoRdseq.preprocess}
 \title{Preprocess data for Record-seq analysis}
 \usage{
-recoRdseq.preprocess(rec, minCountsPerSample = 5000, removeLowestGenePercent = NULL, max_z_score = 3)
+recoRdseq.preprocess(
+  recordseq_data,
+  min_sample_counts = 5000,
+  remove_low_count_feature_percent = NULL,
+  outlier_z_threshold = 3,
+  group_by = NULL,
+  outlier_z_method = "median",
+  outlier_side = c("low", "both"),
+  min_samples_per_group = 3,
+  outlier_min_deficit_fraction = 0.25
+)
 }
 \arguments{
-\item{rec}{A SummarizedExperiment object containing genome counts as assays and metadata as colData.}
+\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing a
+\code{genomeCounts} assay.}
 
-\item{minCountsPerSample}{Minimum cumulative counts per sample.}
+\item{min_sample_counts}{Minimum cumulative counts per sample; samples
+below this threshold are removed (default: 5000).}
 
-\item{removeLowestGenePercent}{Percentage of genes to remove based on lowest expression.}
+\item{remove_low_count_feature_percent}{Percentage of features to remove based on
+lowest total expression. \code{NULL} (default) retains all features with
+at least one count.}
 
-\item{max_z_score}{Maximum z-score threshold for outlier detection.}
+\item{outlier_z_threshold}{Maximum z-score threshold for outlier detection
+(default: 3). Samples whose library size deviates by more than this within
+their replicate group are flagged.}
+
+\item{group_by}{Optional character vector of \code{colData} columns used
+to define replicate groups for outlier detection. If \code{NULL}, suitable
+non-numeric metadata columns are selected automatically.}
+
+\item{outlier_z_method}{Z-score standardization method used for outlier
+detection: \code{"median"} (default) or \code{"mean"}.}
+
+\item{outlier_side}{Direction of outlier removal: \code{"low"} (default)
+removes low-depth outliers only, while \code{"both"} removes both tails.}
+
+\item{min_samples_per_group}{Minimum replicate-group size required for
+outlier detection (default: 3).}
+
+\item{outlier_min_deficit_fraction}{Minimum relative deficit (default:
+\code{0.25}) required for low-depth outlier removal, computed as
+\eqn{(\mu_{group} - x_{sample}) / \mu_{group}}. Set to \code{0} to disable
+this additional gate.}
 }
 \value{
-A SummarizedExperiment object with filtered assays and metadata.
+A filtered \linkS4class{SummarizedExperiment}. Removed sample names
+  are stored in \code{S4Vectors::metadata(rec)$outliers}.
 }
 \description{
-This function filters lowly expressed genes, removes samples with low counts,
-and performs outlier detection.
+Filters lowly expressed features, removes samples with insufficient counts,
+and performs z-score-based outlier detection within each replicate group.
+}
+\examples{
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 }

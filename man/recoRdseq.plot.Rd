@@ -2,29 +2,82 @@
 % Please edit documentation in R/recoRdseq.R
 \name{recoRdseq.plot}
 \alias{recoRdseq.plot}
-\title{Plot Record-seq results}
+\title{Visualize Record-seq results}
 \usage{
-recoRdseq.plot(rec, plots = c("bar", "pca", "umap", "heatmap", "volcano"), assay_name = NULL, group = NULL, bar_metric = NULL, de_method = "DESeq2", top_features = 500)
+recoRdseq.plot(
+  recordseq_data,
+  plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
+  data_assay = NULL,
+  color_by = NULL,
+  bar_value = NULL,
+  volcano_de_method = "DESeq2",
+  top_variable_features = 500,
+  max_adjusted_p_value = 0.1,
+  min_abs_log2_fold_change = 0.5,
+  volcano_top_labels_per_direction = 5L,
+  group_color_map = NULL
+)
 }
 \arguments{
-\item{rec}{A SummarizedExperiment object containing assays and metadata.}
+\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing assays and
+sample metadata.}
 
-\item{plots}{Character vector indicating which plots to generate.}
+\item{plot_types}{Character vector specifying which plot types to generate.
+Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},
+\code{"heatmap"}, and \code{"volcano"}.}
 
-\item{assay_name}{Assay to use for plotting (default: "normCounts" if present, else "genomeCounts").}
+\item{data_assay}{Name of the assay to use for ordination and heatmap
+(default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).}
 
-\item{group}{Metadata column to use for grouping (default: first column).}
+\item{color_by}{Name of the \code{colData} column used for color grouping
+(default: first column).}
 
-\item{bar_metric}{Column name in colData to use for the bar plot (e.g., "identifiedSpacers"). If NULL, a sensible default is chosen when available.}
+\item{bar_value}{Name of the \code{colData} column to display in the bar
+chart (e.g. \code{"identifiedSpacers"}). When \code{NULL}, a sensible
+default is chosen or library size is used as fallback.}
 
-\item{de_method}{Differential analysis method to use for volcano plot.}
+\item{volcano_de_method}{DE method whose results are used for the volcano plot;
+must match a key in \code{S4Vectors::metadata(recordseq_data)} (default:
+\code{"DESeq2"}).}
 
-\item{top_features}{Number of most variable features to use in PCA/UMAP/heatmap.}
+\item{top_variable_features}{Number of most variable features to use for PCA, UMAP,
+and heatmap (default: 500).}
+
+\item{max_adjusted_p_value}{Adjusted p-value threshold for the volcano plot
+(default: 0.1). Dotted horizontal line and coloring cutoff.}
+
+\item{min_abs_log2_fold_change}{Absolute log\eqn{_2} fold-change threshold for the
+volcano plot (default: 0.5). Dotted vertical lines are drawn at
+\code{+/-min_abs_log2_fold_change}.}
+
+\item{volcano_top_labels_per_direction}{Number of top genes to label per direction (up and
+down) in the volcano plot, ranked by
+\eqn{-\log_{10}(\mathrm{padj}) \times |\mathrm{lfc}|} (default: 5).}
+
+\item{group_color_map}{Optional named character vector of hex colour codes that
+maps group labels to colours, e.g.
+\code{c(Control = "#E64B35", Treatment = "#4DBBD5")}. Names must match
+the values in the column specified by \code{color_by}. An unnamed vector is
+matched positionally to groups in the order they first appear in the data.
+Any group not covered by the user-supplied vector is assigned a colour
+automatically from the built-in NPG palette. When \code{NULL} (default),
+all colours are assigned automatically.}
 }
 \value{
-A named list of plot objects.
+A named list of plot objects (\code{ggplot2} or \code{pheatmap}).
 }
 \description{
-This function generates plots for visualizing multiple aspects of the data,
-including bar plots, PCA plots, UMAP plots, heatmaps, and volcano plots.
+Generates publication-ready plots for multiple aspects of Record-seq data,
+including sample-level bar charts, PCA, UMAP, clustered heatmaps, and
+volcano plots.
+}
+\examples{
+\donttest{
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+plots$bar
+plots$pca
+}
 }

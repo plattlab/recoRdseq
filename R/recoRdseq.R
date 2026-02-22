@@ -1,11 +1,16 @@
 #' Return z-score standardized values
 #'
-#' This function takes in a numeric vector or matrix. It calculates and returns
-#' the z-score standardized value of each element.
+#' Calculates z-score standardized values for a numeric vector or matrix,
+#' using either the mean or median as the measure of central tendency.
 #'
-#' @param x input vector or matrix
-#' @param method the method for standardization, either 'mean' or 'median'. Default is 'mean'.
-#' @return z-score standardized input
+#' @param x A numeric vector or matrix.
+#' @param method The standardization method: \code{"mean"} (default) uses
+#'   \eqn{(x - \bar{x}) / sd(x)}; \code{"median"} uses the median absolute
+#'   deviation (MAD) for robustness to outliers.
+#' @return A numeric vector or matrix of z-score standardized values.
+#' @examples
+#' zscorestandardize(c(1, 2, 3, 4, 5))
+#' zscorestandardize(c(1, 2, 3, 4, 5), method = "median")
 #' @export
 zscorestandardize <- function(x, method = "mean") {
   if (!is.numeric(x)) {
@@ -32,25 +37,57 @@ zscorestandardize <- function(x, method = "mean") {
   }
 }
 
-#' Find replicates
-#'
-#' This function takes in a metadata matrix and returns a vector of unique
-#' integer identifiers for each unique metadata row.
-#'
-#' @param metaData A data frame containing metadata for the samples in the data matrix.
-#' @return A vector of unique integer identifiers for each unique metadata row.
-.findreplicates <- function(metaData) {
-  metaData_collapsed <- if (ncol(metaData) > 1) {
-    apply(metaData, 1, paste0, collapse = "")
-  } else {
-    as.vector(metaData[, 1])
+#' @param sample_metadata A data frame containing metadata for the samples in the data matrix.
+#' @param group_by Optional character vector of column names to define
+#'   replicate groups. If \code{NULL}, non-numeric metadata columns with
+#'   repeated values are used.
+#' @return A vector of unique integer identifiers for each replicate group.
+#' @noRd
+.findreplicates <- function(sample_metadata, group_by = NULL) {
+  if (!is.data.frame(sample_metadata)) {
+    sample_metadata <- as.data.frame(sample_metadata, stringsAsFactors = FALSE)
+  }
+  if (nrow(sample_metadata) == 0) {
+    return(integer(0))
   }
 
-  unique_meta <- unique(metaData_collapsed)
-  mapmetaData <- data.frame(d = unique_meta, n = seq_along(unique_meta))
-  replicates <- mapmetaData$n[match(metaData_collapsed, mapmetaData$d)]
+  if (is.null(group_by)) {
+    group_by <- colnames(sample_metadata)[vapply(sample_metadata, function(col) {
+      if (is.numeric(col) || is.integer(col)) {
+        return(FALSE)
+      }
+      n_unique <- length(unique(col))
+      n_unique < nrow(sample_metadata)
+    }, logical(1))]
+  } else {
+    if (!is.character(group_by) || length(group_by) == 0) {
+      stop("group_by must be NULL or a non-empty character vector")
+    }
+    missing_cols <- setdiff(group_by, colnames(sample_metadata))
+    if (length(missing_cols) > 0) {
+      stop("group_by columns not found in metadata: ",
+           paste(missing_cols, collapse = ", "))
+    }
+  }
 
-  return(replicates)
+  if (length(group_by) == 0) {
+    warning("No suitable replicate columns found in metadata; skipping outlier detection")
+    replicates <- seq_len(nrow(sample_metadata))
+    attr(replicates, "group_by") <- character(0)
+    return(replicates)
+  }
+
+  rep_df <- sample_metadata[, group_by, drop = FALSE]
+  rep_df[] <- lapply(rep_df, function(x) {
+    as.character(ifelse(is.na(x), "NA", x))
+  })
+
+  collapsed <- apply(rep_df, 1, paste, collapse = "|")
+  unique_meta <- unique(collapsed)
+  map_sample_metadata <- stats::setNames(seq_along(unique_meta), unique_meta)
+  replicates <- unname(map_sample_metadata[collapsed])
+  attr(replicates, "group_by") <- group_by
+  replicates
 }
 
 .read_sample_table <- function(path) {
@@ -145,20 +182,39 @@ zscorestandardize <- function(x, method = "mean") {
   NULL
 }
 
-.ks_warn_by_group <- function(data, metaData, threshold = 0.25, method = NULL) {
-  if (is.null(metaData) || nrow(metaData) == 0) {
+.set_rec_metadata <- function(rec, key, value) {
+  md <- S4Vectors::metadata(rec)
+  if (is.null(md)) {
+    md <- list()
+  }
+  md[[key]] <- value
+  S4Vectors::metadata(rec) <- md
+  rec
+}
+
+.ks_warn_by_group <- function(data,
+                              sample_metadata,
+                              threshold = 0.25,
+                              method = NULL,
+                              group_col = NULL) {
+  if (is.null(sample_metadata) || nrow(sample_metadata) == 0) {
     return(invisible(NULL))
   }
 
-  if (!is.data.frame(metaData)) {
-    metaData <- as.data.frame(metaData)
+  if (!is.data.frame(sample_metadata)) {
+    sample_metadata <- as.data.frame(sample_metadata)
   }
-  if (ncol(metaData) == 0) {
+  if (ncol(sample_metadata) == 0) {
     return(invisible(NULL))
   }
 
-  group_col <- colnames(metaData)[1]
-  groups <- metaData[[group_col]]
+  if (is.null(group_col)) {
+    group_col <- colnames(sample_metadata)[1]
+  }
+  if (!(group_col %in% colnames(sample_metadata))) {
+    stop("group_col not found in metadata: ", group_col)
+  }
+  groups <- sample_metadata[[group_col]]
   groups <- as.factor(groups)
   if (length(levels(groups)) < 2) {
     return(invisible(NULL))
@@ -174,8 +230,8 @@ zscorestandardize <- function(x, method = "mean") {
     if (length(idx1) == 0 || length(idx2) == 0) {
       next
     }
-    vec1 <- as.numeric(data[, idx1, drop = FALSE])
-    vec2 <- as.numeric(data[, idx2, drop = FALSE])
+    vec1 <- matrixStats::rowMedians(as.matrix(data[, idx1, drop = FALSE]))
+    vec2 <- matrixStats::rowMedians(as.matrix(data[, idx2, drop = FALSE]))
     vec1 <- vec1[is.finite(vec1)]
     vec2 <- vec2[is.finite(vec2)]
     if (length(vec1) < 2 || length(vec2) < 2) {
@@ -204,92 +260,134 @@ zscorestandardize <- function(x, method = "mean") {
   invisible(NULL)
 }
 
-.removeOutliers <- function(rec, max_z_score = 3, method = "median") {
-  data <- SummarizedExperiment::assay(rec, "genomeCounts")
-  metaData <- SummarizedExperiment::colData(rec)
-
-  if (!is.data.frame(metaData)) {
-    metaData <- as.data.frame(metaData)
+.removeOutliers <- function(rec,
+                            max_z_score = 3,
+                            method = "median",
+                            group_by = NULL,
+                            min_replicates = 3,
+                            drop_direction = c("low", "both"),
+                            min_deficit_fraction = 0.25) {
+  drop_direction <- match.arg(drop_direction)
+  if (!is.numeric(min_deficit_fraction) ||
+      length(min_deficit_fraction) != 1 ||
+      is.na(min_deficit_fraction) ||
+      min_deficit_fraction < 0 ||
+      min_deficit_fraction > 1) {
+    stop("min_deficit_fraction must be a single numeric value between 0 and 1")
   }
-  if (!identical(rownames(metaData), colnames(data))) {
-    common <- intersect(rownames(metaData), colnames(data))
+  data <- SummarizedExperiment::assay(rec, "genomeCounts")
+  sample_metadata <- SummarizedExperiment::colData(rec)
+
+  if (!is.data.frame(sample_metadata)) {
+    sample_metadata <- as.data.frame(sample_metadata)
+  }
+  if (!identical(rownames(sample_metadata), colnames(data))) {
+    common <- intersect(rownames(sample_metadata), colnames(data))
     if (length(common) == 0) {
       stop("No overlapping sample names between data and metadata")
     }
     data <- data[, common, drop = FALSE]
-    metaData <- metaData[common, , drop = FALSE]
+    sample_metadata <- sample_metadata[common, , drop = FALSE]
     rec <- rec[, common, drop = FALSE]
   }
-  if (nrow(metaData) == 0) {
+  if (nrow(sample_metadata) == 0) {
+    rec <- .set_rec_metadata(rec, "outliers", character(0))
     return(rec)
   }
 
-  if (!identical(colnames(data), rownames(metaData))) {
-    common <- intersect(colnames(data), rownames(metaData))
+  if (!identical(colnames(data), rownames(sample_metadata))) {
+    common <- intersect(colnames(data), rownames(sample_metadata))
     if (length(common) == 0) {
       stop("No overlapping sample names between counts and metadata")
     }
     rec <- rec[, common, drop = FALSE]
     data <- SummarizedExperiment::assay(rec, "genomeCounts")
-    metaData <- as.data.frame(SummarizedExperiment::colData(rec))
+    sample_metadata <- as.data.frame(SummarizedExperiment::colData(rec))
   }
 
-  replicates <- .findreplicates(metaData)
-  order_idx <- order(replicates)
-  data <- data[, order_idx, drop = FALSE]
-  metaData <- metaData[order_idx, , drop = FALSE]
-  replicates <- replicates[order_idx]
-
-  rep_rm <- data.frame(replicates = replicates, libsize = colSums(data))
-  rownames(rep_rm) <- rownames(metaData)
-
-  Z <- numeric(nrow(rep_rm))
-  for (rep in unique(replicates)) {
-    idx <- which(rep_rm$replicates == rep)
-    Z[idx] <- zscorestandardize(rep_rm$libsize[idx], method)
+  replicates <- .findreplicates(sample_metadata, group_by = group_by)
+  group_by_used <- attr(replicates, "group_by")
+  if (length(replicates) != ncol(data)) {
+    stop("Replicate grouping did not align with sample columns")
   }
-  Z[!is.finite(Z)] <- 0
 
-  k <- integer(0)
-  for (i in seq_along(Z)) {
-    if (abs(Z[i]) > max_z_score) {
-      replicate_group <- rep_rm$replicates[i]
-      group_data <- rep_rm$libsize[rep_rm$replicates == replicate_group]
-      if ((mean(group_data) - rep_rm$libsize[i]) > 0.25 * mean(group_data)) {
-        k <- c(k, i)
+  group_sizes <- table(replicates)
+  usable_groups <- as.integer(names(group_sizes[group_sizes >= min_replicates]))
+  lib_sizes <- colSums(data)
+  Z <- rep(NA_real_, length(lib_sizes))
+  names(Z) <- colnames(data)
+  for (rep in usable_groups) {
+    idx <- which(replicates == rep)
+    Z[idx] <- zscorestandardize(lib_sizes[idx], method)
+  }
+  Z[is.na(Z) | !is.finite(Z)] <- 0
+
+  low_candidates <- which(Z < (-abs(max_z_score)) & replicates %in% usable_groups)
+  if (length(low_candidates) > 0) {
+    group_means <- tapply(lib_sizes, replicates, mean, na.rm = TRUE)
+    low_candidates <- low_candidates[vapply(low_candidates, function(i) {
+      rep_id <- as.character(replicates[i])
+      group_mean <- group_means[[rep_id]]
+      if (!is.finite(group_mean) || group_mean <= 0) {
+        return(FALSE)
       }
-    }
+      deficit <- (group_mean - lib_sizes[i]) / group_mean
+      deficit >= min_deficit_fraction
+    }, logical(1))]
   }
 
-  if (length(k) > 0) {
-    outlier_samples <- rownames(rep_rm)[k]
-    rec <- rec[, !colnames(rec) %in% outlier_samples, drop = FALSE]
-    S4Vectors::metadata(rec)$outliers <- outlier_samples
+  high_candidates <- integer(0)
+  if (drop_direction == "both") {
+    high_candidates <- which(Z > abs(max_z_score) & replicates %in% usable_groups)
   }
+  k <- sort(unique(c(low_candidates, high_candidates)))
+
+  outlier_samples <- colnames(data)[k]
+  if (length(k) > 0) {
+    rec <- rec[, -k, drop = FALSE]
+  }
+  rec <- .set_rec_metadata(rec, "outliers", outlier_samples)
+  rec <- .set_rec_metadata(rec, "outlier_group_by", group_by_used)
+  rec <- .set_rec_metadata(rec, "outlier_detection", list(
+    method = method,
+    outlier_z_threshold = max_z_score,
+    min_replicates = min_replicates,
+    outlier_side = drop_direction,
+    min_deficit_fraction = min_deficit_fraction
+  ))
 
   return(rec)
 }
 
 #' Create SummarizedExperiment Object
 #'
-#' This function reads genome counts, metadata, and optionally summary statistics
-#' and plasmid counts. It creates a SummarizedExperiment object with genomeCounts
-#' as an assay. Plasmid counts are stored in metadata and added as an assay only
-#' when their feature rows match genomeCounts.
+#' Reads genome counts, metadata, and optionally summary statistics and plasmid
+#' counts, returning a \linkS4class{SummarizedExperiment} with \code{genomeCounts}
+#' as the primary assay. Plasmid counts are stored in \code{metadata()} and
+#' added as a second assay only when their feature rows match those of
+#' \code{genomeCounts}.
 #'
-#' @param genomeCounts A string specifying the path to the genome counts file.
-#' @param metaData A string specifying the path to the metadata file.
-#' @param summaryStats An optional string specifying the path to the summary statistics file.
-#' @param plasmidCounts An optional string specifying the path to the plasmid counts file.
-#' @return A SummarizedExperiment object containing genome counts as assays and metadata as colData.
+#' @param genome_counts Path to the genome counts file (tab-delimited), or a
+#'   directory containing \file{genomeCounts.txt} and related inputs.
+#' @param sample_metadata Metadata as a \code{data.frame} (rownames are sample names),
+#'   or a path to a metadata file. May be omitted when \code{genomeCounts} is a
+#'   directory that contains a metadata file.
+#' @param sample_summary Optional path to a per-sample summary statistics file.
+#' @param plasmid_counts Optional path to a plasmid counts file.
+#' @return A \linkS4class{SummarizedExperiment} containing genome counts as
+#'   assays and metadata as \code{colData}.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec
 #' @export
-recoRdseq.input <- function(genomeCounts,
-                            metaData = NULL,
-                            summaryStats = NULL,
-                            plasmidCounts = NULL) {
-  # Convenience: if 'genomeCounts' is a directory, attempt to discover standard filenames.
-  if (dir.exists(genomeCounts)) {
-    input_dir <- genomeCounts
+recoRdseq.input <- function(genome_counts,
+                            sample_metadata = NULL,
+                            sample_summary = NULL,
+                            plasmid_counts = NULL) {
+  # Convenience: if 'genome_counts' is a directory, attempt to discover standard filenames.
+  if (dir.exists(genome_counts)) {
+    input_dir <- genome_counts
     candidates <- list(
       genomeCounts = c("genomeCounts.txt", "genomeCounts.tsv", "genome_counts.txt", "genome_counts.tsv"),
       metaData = c("metaData.txt", "metadata.txt", "meta_data.txt"),
@@ -307,54 +405,54 @@ recoRdseq.input <- function(genomeCounts,
       NULL
     }
 
-    genomeCounts <- pick_file(candidates$genomeCounts)
-    if (is.null(genomeCounts)) {
+    genome_counts <- pick_file(candidates$genomeCounts)
+    if (is.null(genome_counts)) {
       stop("Could not find genome counts in directory: ", input_dir)
     }
-    if (is.null(metaData)) {
-      metaData <- pick_file(candidates$metaData)
+    if (is.null(sample_metadata)) {
+      sample_metadata <- pick_file(candidates$metaData)
     }
-    if (is.null(metaData)) {
-      stop("Could not find metaData in directory (or metaData not provided): ", input_dir)
+    if (is.null(sample_metadata)) {
+      stop("Could not find sample metadata in directory (or sample_metadata not provided): ", input_dir)
     }
-    if (is.null(summaryStats)) {
-      summaryStats <- pick_file(candidates$summaryStats)
+    if (is.null(sample_summary)) {
+      sample_summary <- pick_file(candidates$summaryStats)
     }
-    if (is.null(plasmidCounts)) {
-      plasmidCounts <- pick_file(candidates$plasmidCounts)
+    if (is.null(plasmid_counts)) {
+      plasmid_counts <- pick_file(candidates$plasmidCounts)
     }
   }
 
-  if (missing(genomeCounts) || is.null(genomeCounts)) {
-    stop("genomeCounts must be a file path, or a directory containing genomeCounts.txt")
+  if (missing(genome_counts) || is.null(genome_counts)) {
+    stop("genome_counts must be a file path, or a directory containing genomeCounts.txt")
   }
-  if (is.null(metaData)) {
-    stop("metaData must be provided (file path) or present in the input directory")
+  if (is.null(sample_metadata)) {
+    stop("sample_metadata must be provided (file path) or present in the input directory")
   }
 
-  genome <- .read_counts_matrix(genomeCounts)
-  meta <- if (is.character(metaData) && length(metaData) == 1) {
-    .read_sample_table(metaData)
+  genome <- .read_counts_matrix(genome_counts)
+  meta <- if (is.character(sample_metadata) && length(sample_metadata) == 1) {
+    .read_sample_table(sample_metadata)
   } else {
-    .normalize_sample_table(metaData)
+    .normalize_sample_table(sample_metadata)
   }
 
   summary <- NULL
-  if (!is.null(summaryStats)) {
-    summary <- if (is.character(summaryStats) && length(summaryStats) == 1) {
-      .read_sample_table(summaryStats)
+  if (!is.null(sample_summary)) {
+    summary <- if (is.character(sample_summary) && length(sample_summary) == 1) {
+      .read_sample_table(sample_summary)
     } else {
-      .normalize_sample_table(summaryStats)
+      .normalize_sample_table(sample_summary)
     }
   }
 
   plasmid <- NULL
-  if (!is.null(plasmidCounts)) {
-    plasmid <- if (is.character(plasmidCounts) && length(plasmidCounts) == 1) {
-      .read_counts_matrix(plasmidCounts)
+  if (!is.null(plasmid_counts)) {
+    plasmid <- if (is.character(plasmid_counts) && length(plasmid_counts) == 1) {
+      .read_counts_matrix(plasmid_counts)
     } else {
-      list(counts = .coerce_numeric_matrix(plasmidCounts, context = "plasmidCounts"),
-           row_data = data.frame(row.names = rownames(plasmidCounts)))
+      list(counts = .coerce_numeric_matrix(plasmid_counts, context = "plasmid_counts"),
+           row_data = data.frame(row.names = rownames(plasmid_counts)))
     }
   }
 
@@ -418,8 +516,8 @@ recoRdseq.input <- function(genomeCounts,
   )
 
   if (!is.null(plasmid)) {
-    S4Vectors::metadata(rec)$plasmidCounts <- plasmid$counts
-    S4Vectors::metadata(rec)$plasmidRowData <- plasmid$row_data
+    rec <- .set_rec_metadata(rec, "plasmidCounts", plasmid$counts)
+    rec <- .set_rec_metadata(rec, "plasmidRowData", plasmid$row_data)
     if (identical(rownames(plasmid$counts), rownames(genome$counts))) {
       SummarizedExperiment::assays(rec)[["plasmidCounts"]] <- plasmid$counts
     }
@@ -430,53 +528,91 @@ recoRdseq.input <- function(genomeCounts,
 
 #' Preprocess data for Record-seq analysis
 #'
-#' This function filters lowly expressed genes, removes samples with low counts,
-#' and performs outlier detection.
+#' Filters lowly expressed features, removes samples with insufficient counts,
+#' and performs z-score-based outlier detection within each replicate group.
 #'
-#' @param rec A SummarizedExperiment object containing genome counts as assays and metadata as colData.
-#' @param minCountsPerSample minimum cumulative counts per sample
-#' @param removeLowestGenePercent percentage of genes to remove based on lowest expression
-#' @param max_z_score maximum z-score threshold for outlier detection
-#' @return A SummarizedExperiment object with filtered assays and metadata.
+#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing a
+#'   \code{genomeCounts} assay.
+#' @param min_sample_counts Minimum cumulative counts per sample; samples
+#'   below this threshold are removed (default: 5000).
+#' @param remove_low_count_feature_percent Percentage of features to remove based on
+#'   lowest total expression. \code{NULL} (default) retains all features with
+#'   at least one count.
+#' @param outlier_z_threshold Maximum z-score threshold for outlier detection
+#'   (default: 3). Samples whose library size deviates by more than this within
+#'   their replicate group are flagged.
+#' @param group_by Optional character vector of \code{colData} columns used
+#'   to define replicate groups for outlier detection. If \code{NULL}, suitable
+#'   non-numeric metadata columns are selected automatically.
+#' @param outlier_z_method Z-score standardization method used for outlier
+#'   detection: \code{"median"} (default) or \code{"mean"}.
+#' @param outlier_side Direction of outlier removal: \code{"low"} (default)
+#'   removes low-depth outliers only, while \code{"both"} removes both tails.
+#' @param min_samples_per_group Minimum replicate-group size required for
+#'   outlier detection (default: 3).
+#' @param outlier_min_deficit_fraction Minimum relative deficit (default:
+#'   \code{0.25}) required for low-depth outlier removal, computed as
+#'   \eqn{(\mu_{group} - x_{sample}) / \mu_{group}}. Set to \code{0} to disable
+#'   this additional gate.
+#' @return A filtered \linkS4class{SummarizedExperiment}. Removed sample names
+#'   are stored in \code{S4Vectors::metadata(rec)$outliers}.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 #' @export
-recoRdseq.preprocess <- function(rec,
-                                minCountsPerSample = 5000,
-                                removeLowestGenePercent = NULL,
-                                max_z_score = 3) {
-  if (!inherits(rec, "SummarizedExperiment")) {
-    stop("rec must be a SummarizedExperiment")
+recoRdseq.preprocess <- function(recordseq_data,
+                                min_sample_counts = 5000,
+                                remove_low_count_feature_percent = NULL,
+                                outlier_z_threshold = 3,
+                                group_by = NULL,
+                                outlier_z_method = "median",
+                                outlier_side = c("low", "both"),
+                                min_samples_per_group = 3,
+                                outlier_min_deficit_fraction = 0.25) {
+  outlier_side <- match.arg(outlier_side)
+  if (!inherits(recordseq_data, "SummarizedExperiment")) {
+    stop("recordseq_data must be a SummarizedExperiment")
   }
 
-  data <- SummarizedExperiment::assay(rec, "genomeCounts")
+  data <- SummarizedExperiment::assay(recordseq_data, "genomeCounts")
 
-  if (is.null(removeLowestGenePercent)) {
+  if (is.null(remove_low_count_feature_percent)) {
     keep_genes <- rowSums(data) > 0
   } else {
-    if (!is.numeric(removeLowestGenePercent) ||
-        removeLowestGenePercent < 0 ||
-        removeLowestGenePercent > 100) {
-      stop("removeLowestGenePercent must be between 0 and 100")
+    if (!is.numeric(remove_low_count_feature_percent) ||
+        remove_low_count_feature_percent < 0 ||
+        remove_low_count_feature_percent > 100) {
+      stop("remove_low_count_feature_percent must be between 0 and 100")
     }
     rowSumsData <- rowSums(data)
-    quantileValue <- stats::quantile(rowSumsData, probs = removeLowestGenePercent / 100)
+    quantileValue <- stats::quantile(rowSumsData, probs = remove_low_count_feature_percent / 100)
     keep_genes <- rowSumsData > quantileValue
   }
 
-  rec <- rec[keep_genes, , drop = FALSE]
+  recordseq_data <- recordseq_data[keep_genes, , drop = FALSE]
 
-  sampleIdx <- which(colSums(SummarizedExperiment::assay(rec, "genomeCounts")) < minCountsPerSample)
-  for (assay_name in SummarizedExperiment::assayNames(rec)) {
-    assay_data <- SummarizedExperiment::assay(rec, assay_name)
-    sampleIdx <- union(sampleIdx, which(colSums(assay_data) < minCountsPerSample))
+  sampleIdx <- which(colSums(SummarizedExperiment::assay(recordseq_data, "genomeCounts")) < min_sample_counts)
+  for (assay_name in SummarizedExperiment::assayNames(recordseq_data)) {
+    assay_data <- SummarizedExperiment::assay(recordseq_data, assay_name)
+    sampleIdx <- union(sampleIdx, which(colSums(assay_data) < min_sample_counts))
   }
 
   if (length(sampleIdx) > 0) {
-    rec <- rec[, -sampleIdx, drop = FALSE]
+    recordseq_data <- recordseq_data[, -sampleIdx, drop = FALSE]
   }
 
-  rec <- .removeOutliers(rec, max_z_score = max_z_score)
+  recordseq_data <- .removeOutliers(
+    recordseq_data,
+    max_z_score = outlier_z_threshold,
+    method = outlier_z_method,
+    group_by = group_by,
+    min_replicates = min_samples_per_group,
+    drop_direction = outlier_side,
+    min_deficit_fraction = outlier_min_deficit_fraction
+  )
 
-  return(rec)
+  return(recordseq_data)
 }
 
 .total_count_norm <- function(data) {
@@ -536,256 +672,471 @@ recoRdseq.preprocess <- function(rec,
 
 #' Normalize and transform Record-seq counts data
 #'
-#' This function normalizes and/or transforms counts using the specified method.
-#' It also issues a warning if the KS statistic between any pair of experimental
-#' groups (defined by the first metadata column) exceeds 0.25.
+#' Normalizes and/or transforms count data using the specified method, storing
+#' the result in the \code{normCounts} assay of the returned
+#' \linkS4class{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
+#' computed across experimental groups (defined by \code{normalize_by}, or the
+#' first metadata column when \code{normalize_by} is \code{NULL})
+#' and a warning is issued if any group pair exceeds 0.25.
 #'
-#' @param data input counts matrix as data frame; rows = genes, cols = samples
-#'   or a SummarizedExperiment object containing genomeCounts.
-#' @param metaData input metaData matrix as data frame; rows = samples, cols = metaData factors
-#' @param transformation "log2", "rlog", "vst", "sizeFactorNorm", "tmm",
-#'   "thinCounts", "totalCount", "rtcas1", or "cas2".
-#' @return transformed counts matrix or updated SummarizedExperiment if data is a SummarizedExperiment
+#' @param recordseq_data A counts matrix (\code{data.frame} or \code{matrix}; rows =
+#'   features, columns = samples) or a \linkS4class{SummarizedExperiment}
+#'   containing a \code{genomeCounts} assay.
+#' @param sample_metadata A \code{data.frame} of sample metadata (rows = samples,
+#'   columns = metadata factors). Required for \code{"rlog"},
+#'   \code{"vst"}, and \code{"sizeFactorNorm"} transformations. Ignored when
+#'   \code{recordseq_data} is a \linkS4class{SummarizedExperiment} (metadata is taken
+#'   from \code{colData}).
+#' @param method Normalization/transformation method. One of
+#'   \code{"log2"}, \code{"rlog"}, \code{"vst"} (default),
+#'   \code{"sizeFactorNorm"}, \code{"tmm"}, \code{"thinCounts"},
+#'   \code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}.
+#' @param normalize_by Group factor to normalize by and to use for KS warning
+#'   comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
+#'   (default), the first metadata column is used when available.
+#' @return If \code{recordseq_data} is a \linkS4class{SummarizedExperiment}, returns
+#'   the updated object with a \code{normCounts} assay added. Otherwise
+#'   returns the transformed counts matrix.
+#' @examples
+#' \donttest{
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' rec_norm <- recoRdseq.transform(rec_pp, method = "vst", normalize_by = "Condition")
+#' SummarizedExperiment::assayNames(rec_norm)
+#' }
 #' @export
-recoRdseq.transform <- function(data, metaData, transformation = "vst") {
+recoRdseq.transform <- function(recordseq_data,
+                                sample_metadata = NULL,
+                                method = "vst",
+                                normalize_by = NULL) {
   rec <- NULL
-  if (inherits(data, "SummarizedExperiment")) {
-    rec <- data
-    data <- SummarizedExperiment::assay(rec, "genomeCounts")
-    if (missing(metaData) || is.null(metaData)) {
-      metaData <- as.data.frame(SummarizedExperiment::colData(rec))
+  if (inherits(recordseq_data, "SummarizedExperiment")) {
+    rec <- recordseq_data
+    recordseq_data <- SummarizedExperiment::assay(rec, "genomeCounts")
+    if (missing(sample_metadata) || is.null(sample_metadata)) {
+      sample_metadata <- as.data.frame(SummarizedExperiment::colData(rec))
     }
   }
 
-  data <- .coerce_numeric_matrix(data, context = "counts")
+  recordseq_data <- .coerce_numeric_matrix(recordseq_data, context = "counts")
 
-  if (!missing(metaData) && !is.null(metaData)) {
-    if (!is.data.frame(metaData)) {
-      metaData <- as.data.frame(metaData)
+  if (!missing(sample_metadata) && !is.null(sample_metadata)) {
+    if (!is.data.frame(sample_metadata)) {
+      sample_metadata <- as.data.frame(sample_metadata)
     }
-    if (!identical(rownames(metaData), colnames(data))) {
-      common <- intersect(rownames(metaData), colnames(data))
+    if (!identical(rownames(sample_metadata), colnames(recordseq_data))) {
+      common <- intersect(rownames(sample_metadata), colnames(recordseq_data))
       if (length(common) == 0) {
-        stop("No overlapping sample names between data and metadata")
+        stop("No overlapping sample names between counts and sample metadata")
       }
-      data <- data[, common, drop = FALSE]
-      metaData <- metaData[common, , drop = FALSE]
+      recordseq_data <- recordseq_data[, common, drop = FALSE]
+      sample_metadata <- sample_metadata[common, , drop = FALSE]
       if (!is.null(rec)) {
         rec <- rec[, common, drop = FALSE]
       }
     }
   }
 
-  method <- tolower(transformation)
-  if (method == "log2") {
-    data_transformed <- log2(data + 1)
-  } else if (method == "rlog") {
-    if (missing(metaData) || is.null(metaData)) {
-      stop("metaData is required for rlog transformation")
+  group_col <- NULL
+  if (!missing(sample_metadata) && !is.null(sample_metadata) && ncol(sample_metadata) > 0) {
+    group_col <- if (is.null(normalize_by)) colnames(sample_metadata)[1] else normalize_by
+    if (!(group_col %in% colnames(sample_metadata))) {
+      stop("normalize_by column not found in sample_metadata: ", group_col)
     }
-    data_transformed <- .deseq(data, metaData, output = "rlog")
-  } else if (method == "vst") {
-    if (missing(metaData) || is.null(metaData)) {
-      stop("metaData is required for vst transformation")
+  } else if (!is.null(normalize_by)) {
+    stop("normalize_by provided but sample_metadata is missing or has no columns")
+  }
+
+  deseq_design <- if (!is.null(group_col)) paste0("~", group_col) else ~1
+
+  transform_method <- tolower(method)
+  if (transform_method == "log2") {
+    data_transformed <- log2(recordseq_data + 1)
+  } else if (transform_method == "rlog") {
+    if (missing(sample_metadata) || is.null(sample_metadata)) {
+      stop("sample_metadata is required for rlog transformation")
     }
-    data_transformed <- .deseq(data, metaData, output = "vst")
-  } else if (method == "tmm") {
-    data_transformed <- .tmm_norm(data)
-  } else if (method == "thincounts") {
-    minLibSize <- min(colSums(data, na.rm = FALSE, dims = 1), na.rm = FALSE)
-    data_transformed <- edgeR::thinCounts(data, prob = NULL, target.size = minLibSize)
+    data_transformed <- .deseq(
+      recordseq_data,
+      sample_metadata,
+      model_design = deseq_design,
+      output = "rlog"
+    )
+  } else if (transform_method == "vst") {
+    if (missing(sample_metadata) || is.null(sample_metadata)) {
+      stop("sample_metadata is required for vst transformation")
+    }
+    data_transformed <- .deseq(
+      recordseq_data,
+      sample_metadata,
+      model_design = deseq_design,
+      output = "vst"
+    )
+  } else if (transform_method == "tmm") {
+    data_transformed <- .tmm_norm(recordseq_data)
+  } else if (transform_method == "thincounts") {
+    minLibSize <- min(colSums(recordseq_data, na.rm = FALSE, dims = 1), na.rm = FALSE)
+    data_transformed <- edgeR::thinCounts(recordseq_data, prob = NULL, target.size = minLibSize)
     data_transformed <- log2(data_transformed + 1)
-  } else if (method == "sizefactornorm") {
-    if (missing(metaData) || is.null(metaData)) {
-      stop("metaData is required for sizeFactorNorm transformation")
+  } else if (transform_method == "sizefactornorm") {
+    if (missing(sample_metadata) || is.null(sample_metadata)) {
+      stop("sample_metadata is required for sizeFactorNorm transformation")
     }
-    data_transformed <- .deseq(data, metaData, output = "sizeFactorNorm")
-  } else if (method == "totalcount") {
-    data_transformed <- .total_count_norm(data)
-  } else if (method %in% c("rtcas1", "cas2")) {
+    data_transformed <- .deseq(
+      recordseq_data,
+      sample_metadata,
+      model_design = deseq_design,
+      output = "sizeFactorNorm"
+    )
+  } else if (transform_method == "totalcount") {
+    data_transformed <- .total_count_norm(recordseq_data)
+  } else if (transform_method %in% c("rtcas1", "cas2")) {
     if (is.null(rec)) {
       stop("RT-Cas1/Cas2 normalization requires a SummarizedExperiment input")
     }
     plasmid_counts <- .get_plasmid_counts(rec)
-    data_transformed <- .rtcas_norm(data, plasmid_counts, feature = method)
+    data_transformed <- .rtcas_norm(recordseq_data, plasmid_counts, feature = transform_method)
   } else {
-    stop("Unknown transformation: ", transformation)
+    stop("Unknown transformation method: ", method)
   }
 
-  if (!missing(metaData) && !is.null(metaData)) {
-    .ks_warn_by_group(data_transformed, metaData, threshold = 0.25, method = transformation)
+  if (!missing(sample_metadata) && !is.null(sample_metadata)) {
+    .ks_warn_by_group(
+      data_transformed,
+      sample_metadata,
+      threshold = 0.25,
+      method = method,
+      group_col = group_col
+    )
   }
 
   if (!is.null(rec)) {
     SummarizedExperiment::assays(rec)[["normCounts"]] <- data_transformed
-    S4Vectors::metadata(rec)$normalization_method <- transformation
+    rec <- .set_rec_metadata(rec, "normalization_method", method)
     return(rec)
   }
 
   data_transformed
 }
 
-.deseq <- function(data,
-                   metaData,
-                   designFormula,
-                   output = "result",
-                   independentFiltering = TRUE,
-                   lfcshrinkage = TRUE) {
-  data <- apply(data, c(1, 2), round)
-  colData <- data.frame(row.names = rownames(metaData))
-  for (i in 1:dim(metaData)[2]) {
-    colData[, i] <- as.factor(metaData[, i])
+.default_model_design <- function(sample_metadata) {
+  if (ncol(sample_metadata) == 0) {
+    return("~1")
   }
-  colnames(colData) <- colnames(metaData)
-  if (missing(designFormula)) {
-    if (length(colnames(colData)) == 1) {
-      designFormula <- paste0("~", colnames(colData))
-    } else {
-      designFormula <- paste0("~", colnames(colData)[1])
+  paste0("~", colnames(sample_metadata)[1])
+}
+
+.prepare_model_inputs <- function(data, sample_metadata, model_design) {
+  if (!is.data.frame(sample_metadata)) {
+    sample_metadata <- as.data.frame(sample_metadata, stringsAsFactors = FALSE)
+  }
+  if (!identical(rownames(sample_metadata), colnames(data))) {
+    common <- intersect(rownames(sample_metadata), colnames(data))
+    if (length(common) == 0) {
+      stop("No overlapping sample names between counts and metadata")
+    }
+    data <- data[, common, drop = FALSE]
+    sample_metadata <- sample_metadata[common, , drop = FALSE]
+  }
+
+  colData <- as.data.frame(sample_metadata, stringsAsFactors = FALSE)
+  char_cols <- vapply(colData, is.character, logical(1))
+  colData[char_cols] <- lapply(colData[char_cols], as.factor)
+
+  if (missing(model_design) || is.null(model_design)) {
+    model_design <- .default_model_design(colData)
+  }
+  design_formula <- if (inherits(model_design, "formula")) {
+    model_design
+  } else {
+    stats::as.formula(model_design)
+  }
+  design_vars <- all.vars(design_formula)
+  missing_vars <- setdiff(design_vars, colnames(colData))
+  if (length(missing_vars) > 0) {
+    stop("model_design contains unknown metadata columns: ",
+         paste(missing_vars, collapse = ", "))
+  }
+
+  keep <- rep(TRUE, nrow(colData))
+  if (length(design_vars) > 0) {
+    keep <- stats::complete.cases(colData[, design_vars, drop = FALSE])
+  }
+  if (!all(keep)) {
+    warning("Dropping ", sum(!keep),
+            " samples with missing values in design variables: ",
+            paste(design_vars, collapse = ", "))
+    colData <- colData[keep, , drop = FALSE]
+    data <- data[, rownames(colData), drop = FALSE]
+  }
+  if (ncol(data) == 0 || nrow(colData) == 0) {
+    stop("No samples left after aligning counts with design metadata")
+  }
+
+  list(data = data, colData = colData, design_formula = design_formula)
+}
+
+.pick_contrast_var <- function(colData, design_formula, contrast_var = NULL) {
+  if (!is.null(contrast_var)) {
+    if (!(contrast_var %in% colnames(colData))) {
+      stop("contrast variable not found in metadata: ", contrast_var)
+    }
+    if (!(contrast_var %in% all.vars(design_formula))) {
+      stop("contrast variable must be included in model_design: ", contrast_var)
+    }
+    n_groups <- length(unique(stats::na.omit(colData[[contrast_var]])))
+    if (n_groups < 2) {
+      stop("contrast variable must have at least two groups: ", contrast_var)
+    }
+    return(contrast_var)
+  }
+
+  design_terms <- all.vars(design_formula)
+  candidates <- intersect(design_terms, colnames(colData))
+  for (nm in candidates) {
+    if (is.factor(colData[[nm]]) || is.character(colData[[nm]])) {
+      if (length(unique(stats::na.omit(colData[[nm]]))) >= 2) {
+        return(nm)
+      }
     }
   }
-  dds <- DESeq2::DESeqDataSetFromMatrix(
-    countData = data,
-    colData = colData,
-    design = stats::as.formula(designFormula)
+  NULL
+}
+
+.normalize_coef_label <- function(x) {
+  x <- tolower(gsub("[^[:alnum:]]+", ".", x))
+  gsub("\\.+", ".", x)
+}
+
+.match_deseq_coef <- function(dds, contrast_var, numerator, denominator) {
+  coef_names <- DESeq2::resultsNames(dds)
+  exact <- c(
+    paste0(contrast_var, "_", numerator, "_vs_", denominator),
+    paste0(make.names(contrast_var), "_", make.names(numerator), "_vs_", make.names(denominator))
   )
-  if (dim(metaData)[2] == 1 && length(unique(metaData[, 1])) == 2) {
-    dds <- DESeq2::DESeq(dds)
-  } else {
+  matched <- intersect(exact, coef_names)
+  if (length(matched) > 0) {
+    return(matched[1])
+  }
+
+  coef_norm <- .normalize_coef_label(coef_names)
+  var_norm <- .normalize_coef_label(contrast_var)
+  num_norm <- .normalize_coef_label(numerator)
+  den_norm <- .normalize_coef_label(denominator)
+  idx <- which(
+    grepl(var_norm, coef_norm, fixed = TRUE) &
+      grepl(num_norm, coef_norm, fixed = TRUE) &
+      grepl(den_norm, coef_norm, fixed = TRUE)
+  )
+  if (length(idx) > 0) {
+    return(coef_names[idx[1]])
+  }
+  NULL
+}
+
+.maybe_lfc_shrink <- function(dds,
+                              res,
+                              contrast_var,
+                              numerator,
+                              denominator,
+                              apply_lfc_shrinkage) {
+  if (!apply_lfc_shrinkage || !requireNamespace("apeglm", quietly = TRUE)) {
+    return(res)
+  }
+  coef_name <- .match_deseq_coef(dds, contrast_var, numerator, denominator)
+  if (is.null(coef_name)) {
+    warning("Could not map contrast ", numerator, " vs ", denominator,
+            " to a DESeq2 coefficient; returning unshrunk log2 fold changes.")
+    return(res)
+  }
+  DESeq2::lfcShrink(dds, coef = coef_name, type = "apeglm")
+}
+
+.deseq <- function(data,
+                   sample_metadata,
+                   model_design,
+                   output = "result",
+                   use_independent_filtering = TRUE,
+                   apply_lfc_shrinkage = TRUE,
+                   test = c("Wald", "LRT"),
+                   lrt_reduced_model = ~1,
+                   contrast_by = NULL) {
+  test <- match.arg(test)
+  model <- .prepare_model_inputs(data, sample_metadata, model_design)
+  data <- model$data
+  colData <- model$colData
+  design_formula <- model$design_formula
+  contrast_by <- .pick_contrast_var(colData, design_formula, contrast_by)
+
+  count_data <- round(data)
+  storage.mode(count_data) <- "integer"
+
+  dds <- DESeq2::DESeqDataSetFromMatrix(
+    countData = count_data,
+    colData = colData,
+    design = design_formula
+  )
+
+  if (test == "LRT") {
+    reduced_formula <- if (inherits(lrt_reduced_model, "formula")) {
+      lrt_reduced_model
+    } else {
+      stats::as.formula(lrt_reduced_model)
+    }
     dds <- DESeq2::DESeq(
       dds,
       test = "LRT",
-      reduced =  ~ 1,
-      useT = TRUE,
-      minmu = 1e-6,
+      reduced = reduced_formula,
+      minReplicatesForReplace = Inf
+    )
+  } else {
+    dds <- DESeq2::DESeq(
+      dds,
+      test = "Wald",
       minReplicatesForReplace = Inf
     )
   }
+
   if (output == "result") {
-    if (length(unique(metaData[, 1])) == 2) {
-      res <- DESeq2::results(dds, independentFiltering = independentFiltering)
-      if (lfcshrinkage && requireNamespace("apeglm", quietly = TRUE)) {
-        res <- DESeq2::lfcShrink(
-          dds,
-          coef = paste(
-            colnames(colData)[1],
-            levels(colData[, 1])[2],
-            "vs",
-            levels(colData[, 1])[1],
-            sep = "_"
-          ),
-          type = "apeglm"
-        )
-      }
+    if (test == "LRT") {
+      res <- as.data.frame(
+        DESeq2::results(dds, independentFiltering = use_independent_filtering)
+      )
+    } else if (is.null(contrast_by)) {
+      res <- as.data.frame(
+        DESeq2::results(dds, independentFiltering = use_independent_filtering)
+      )
     } else {
-      for (c in 2:length(unique(metaData[, 1]))) {
-        res_temp <- DESeq2::results(
+      groups <- droplevels(as.factor(colData[[contrast_by]]))
+      group_levels <- levels(groups)
+      if (length(group_levels) < 2) {
+        stop("contrast variable must have at least two groups: ", contrast_by)
+      }
+      reference <- group_levels[1]
+      comparisons <- group_levels[-1]
+      if (length(comparisons) == 0) {
+        stop("No non-reference levels available for contrast variable: ", contrast_by)
+      }
+
+      contrast_results <- vector("list", length(comparisons))
+      names(contrast_results) <- comparisons
+      for (i in seq_along(comparisons)) {
+        lvl <- comparisons[i]
+        res_tmp <- DESeq2::results(
           dds,
-          contrast = c(
-            colnames(colData)[1],
-            levels(colData[, 1])[c],
-            levels(colData[, 1])[1]
-          ),
-          independentFiltering = independentFiltering
+          contrast = c(contrast_by, lvl, reference),
+          independentFiltering = use_independent_filtering
         )
-        if (lfcshrinkage && requireNamespace("apeglm", quietly = TRUE)) {
-          res_temp <- DESeq2::lfcShrink(
-            dds,
-            coef = paste(
-              colnames(colData)[1],
-              levels(colData[, 1])[c],
-              "vs",
-              levels(colData[, 1])[1],
-              sep = "_"
-            ),
-            type = "apeglm"
-          )
-        }
-        if (c == 2) {
-          res <- res_temp
-          colnames(res)[2] <- paste0(
-            "log2FoldChange.",
-            levels(colData[, 1])[c],
-            "_vs_",
-            levels(colData[, 1])[1]
-          )
-        } else {
-          res$V1 <- res_temp$log2FoldChange
-          colnames(res)[ncol(res)] <- paste0(
-            "log2FoldChange.",
-            levels(colData[, 1])[c],
-            "_vs_",
-            levels(colData[, 1])[1]
-          )
+        res_tmp <- .maybe_lfc_shrink(
+          dds,
+          res_tmp,
+          contrast_var = contrast_by,
+          numerator = lvl,
+          denominator = reference,
+          apply_lfc_shrinkage = apply_lfc_shrinkage
+        )
+        contrast_results[[i]] <- as.data.frame(res_tmp)
+      }
+
+      primary_comp <- paste0(comparisons[1], "_vs_", reference)
+      res <- contrast_results[[1]]
+      res[[paste0("log2FoldChange.", primary_comp)]] <- res$log2FoldChange
+      res[[paste0("pvalue.", primary_comp)]] <- res$pvalue
+      res[[paste0("padj.", primary_comp)]] <- res$padj
+
+      if (length(contrast_results) > 1) {
+        for (i in 2:length(contrast_results)) {
+          comp <- paste0(comparisons[i], "_vs_", reference)
+          tmp <- contrast_results[[i]]
+          tmp <- tmp[rownames(res), , drop = FALSE]
+          res[[paste0("log2FoldChange.", comp)]] <- tmp$log2FoldChange
+          res[[paste0("pvalue.", comp)]] <- tmp$pvalue
+          res[[paste0("padj.", comp)]] <- tmp$padj
         }
       }
     }
-    res <- res[order(res$padj), ]
-    b <- match(rownames(res), rownames(data))
-    out <- data.frame(geneID = rownames(res), order = b, res)
+
+    if ("padj" %in% colnames(res)) {
+      res <- res[order(res$padj), , drop = FALSE]
+    }
+    b <- match(rownames(res), rownames(count_data))
+    out <- data.frame(geneID = rownames(res), order = b, res, check.names = FALSE)
     out
   } else if (output == "rlog") {
     rld <- DESeq2::rlog(dds, blind = FALSE)
-    data_tf <- as.data.frame(SummarizedExperiment::assay(rld))
-    data_tf
+    as.data.frame(SummarizedExperiment::assay(rld))
   } else if (output == "vst") {
     vsd <- DESeq2::varianceStabilizingTransformation(dds, blind = FALSE)
-    data_tf <- as.data.frame(SummarizedExperiment::assay(vsd))
-    data_tf
+    as.data.frame(SummarizedExperiment::assay(vsd))
   } else if (output == "sizeFactorNorm") {
-    data_tf <- as.data.frame(SummarizedExperiment::assay(DESeq2::normTransform(dds)))
-    data_tf
+    as.data.frame(SummarizedExperiment::assay(DESeq2::normTransform(dds)))
+  } else {
+    stop("Unknown DESeq2 output type: ", output)
   }
 }
 
-.edger <- function(data, metaData, designFormula, output = "result") {
-  colData <- data.frame(row.names = rownames(metaData))
-  for (i in 1:dim(metaData)[2]) {
-    colData[, i] <- as.factor(metaData[, i])
-  }
-  colnames(colData) <- colnames(metaData)
-  if (missing(designFormula)) {
-    if (length(colnames(colData)) == 1) {
-      designFormulaMatrix <-
-        stats::model.matrix(stats::as.formula(paste0("~", colnames(colData))), colData)
-    } else {
-      designFormulaMatrix <-
-        stats::model.matrix(stats::as.formula(paste0("~", colnames(colData)[1])), colData)
-    }
-  } else {
-    designFormulaMatrix <- stats::model.matrix(stats::as.formula(designFormula), colData)
-  }
+.edger <- function(data,
+                   sample_metadata,
+                   model_design,
+                   output = "result",
+                   coefficient = NULL) {
+  model <- .prepare_model_inputs(data, sample_metadata, model_design)
+  data <- model$data
+  colData <- model$colData
+  design_formula <- model$design_formula
+
+  design_matrix <- stats::model.matrix(design_formula, data = colData)
   y <- edgeR::DGEList(data)
   y <- edgeR::calcNormFactors(y, method = "TMMwzp")
+
   if (output == "result") {
-    if (dim(metaData)[2] == 1 &&
-        length(unique(metaData[, 1])) == 2) {
-      y <- edgeR::estimateDisp(y, designFormulaMatrix)
-      fit <- edgeR::glmQLFit(y, designFormulaMatrix)
-      qlf <- edgeR::glmQLFTest(fit, coef = 2)
-      qlf <- qlf$table
+    y <- edgeR::estimateDisp(y, design_matrix)
+    fit <- edgeR::glmQLFit(y, design_matrix)
+
+    if (is.null(coefficient)) {
+      coef_idx <- which(colnames(design_matrix) != "(Intercept)")
+      if (length(coef_idx) == 0) {
+        stop("No non-intercept coefficients available in edgeR design matrix")
+      }
+      if (length(coef_idx) > 1) {
+        warning("Multiple edgeR coefficients detected; using the first non-intercept coefficient: ",
+                colnames(design_matrix)[coef_idx[1]])
+      }
+      coef_idx <- coef_idx[1]
+    } else if (is.character(coefficient)) {
+      coef_idx <- match(coefficient, colnames(design_matrix))
+      if (any(is.na(coef_idx))) {
+        stop("edgeR coefficient not found in design matrix: ",
+             paste(coefficient[is.na(coef_idx)], collapse = ", "))
+      }
     } else {
-      y <- edgeR::estimateDisp(y, designFormulaMatrix)
-      fit <- edgeR::glmQLFit(y, designFormulaMatrix)
-      qlf <- edgeR::glmQLFTest(fit, coef = 2:length(colnames(designFormulaMatrix)))
-      qlf <- qlf$table
+      coef_idx <- as.integer(coefficient)
+      if (any(is.na(coef_idx) | coef_idx < 1 | coef_idx > ncol(design_matrix))) {
+        stop("edgeR coefficient index out of range")
+      }
     }
+
+    qlf <- edgeR::glmQLFTest(fit, coef = coef_idx)
+    qlf <- qlf$table
     padj <- stats::p.adjust(qlf$PValue, method = "BH")
     qlf <- data.frame(qlf, padj)
     oe <- order(qlf[, "padj"])
-    res <- qlf[oe, ]
+    res <- qlf[oe, , drop = FALSE]
     baseMean <- rowMeans(t(t(data) / y$samples$norm.factors))
     b <- match(rownames(res), rownames(data))
     out <- data.frame(
       geneID = rownames(res),
       order = b,
       baseMean = baseMean[b],
-      res
+      res,
+      check.names = FALSE
     )
     out
   } else if (output == "tmm") {
-    tmm <- as.data.frame(edgeR::cpm(y))
-    tmm
+    as.data.frame(edgeR::cpm(y))
+  } else {
+    stop("Unknown edgeR output type: ", output)
   }
 }
 
@@ -942,52 +1293,107 @@ recoRdseq.transform <- function(data, metaData, transformation = "vst") {
   return(results_df)
 }
 
-#' Find differentially expressed genes using Record-seq data
+#' Differential abundance analysis for Record-seq data
 #'
-#' This function takes in a SummarizedExperiment object and performs
-#' differential abundance analysis using the specified tool(s).
+#' Performs differential abundance analysis on the \code{genomeCounts} assay
+#' of the input \linkS4class{SummarizedExperiment} using one or more methods.
+#' Results are stored in both \code{rowData} and \code{S4Vectors::metadata()}.
 #'
-#' @param rec A SummarizedExperiment object containing genome counts as assays and metadata as colData
-#' @param designFormula any permitted combination of metaData factors in the metaData matrix, starting with "~"
-#' @param tool package for Differential expression. can be 'DESeq2', 'edgeR', 'wilcoxon', or 'all'
-#' @param independentFiltering logical indicating whether to use independent filtering in DESeq2
-#' @return SummarizedExperiment with DE results stored in rowData
+#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing a
+#'   \code{genomeCounts} assay and sample metadata in \code{colData}.
+#' @param model_design A formula string beginning with \code{"~"} specifying
+#'   the model design (e.g. \code{"~Condition"}). When omitted, the first
+#'   column of \code{colData} is used.
+#' @param de_methods Character vector specifying the DE method(s): \code{"DESeq2"},
+#'   \code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}. Multiple values may
+#'   be supplied.
+#' @param use_independent_filtering Logical; whether to use independent filtering in
+#'   DESeq2 results (default: \code{TRUE}).
+#' @param wilcoxon_exclude_percentile Numeric (0–100); for the Wilcoxon test,
+#'   genes whose median expression in the non-sparse group falls below this
+#'   percentile are excluded (default: 50).
+#' @param compare_by Optional metadata column used as the primary grouping
+#'   variable for DESeq2 contrasts and the Wilcoxon test. If \code{NULL}, the
+#'   first design variable with \eqn{\ge 2} groups is used.
+#' @param deseq2_test DESeq2 test type: \code{"Wald"} (default) or
+#'   \code{"LRT"}.
+#' @param lrt_reduced_model Reduced formula used when \code{deseq2_test = "LRT"}
+#'   (default: \code{~1}).
+#' @param shrink_log2_fold_change Logical; apply \code{apeglm}-based log2 fold-change
+#'   shrinkage when available for DESeq2 Wald contrasts (default: \code{TRUE}).
+#' @param edger_coefficient Optional coefficient specification passed to
+#'   \code{edgeR::glmQLFTest}. May be a numeric index or coefficient name.
+#' @return The input \linkS4class{SummarizedExperiment} with DE results appended
+#'   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
+#'   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
+#' @examples
+#' \donttest{
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
+#' head(S4Vectors::metadata(rec_de)$edgeR_results)
+#' }
 #' @export
-recoRdseq.DE <- function(rec,
-                         designFormula,
-                         tool = c("DESeq2", "edgeR", "wilcoxon"),
-                         independentFiltering = TRUE,
-                         wilcoxon_exclude_percentile = 50) {
-  data <- SummarizedExperiment::assay(rec, "genomeCounts")
-  metaData <- SummarizedExperiment::colData(rec)
-
-  if (!is.data.frame(metaData)) {
-    metaData <- as.data.frame(metaData)
+recoRdseq.DE <- function(recordseq_data,
+                         model_design = NULL,
+                         de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+                         use_independent_filtering = TRUE,
+                         wilcoxon_exclude_percentile = 50,
+                         compare_by = NULL,
+                         deseq2_test = c("Wald", "LRT"),
+                         lrt_reduced_model = ~1,
+                         shrink_log2_fold_change = TRUE,
+                         edger_coefficient = NULL) {
+  deseq2_test <- match.arg(deseq2_test)
+  if (!inherits(recordseq_data, "SummarizedExperiment")) {
+    stop("recordseq_data must be a SummarizedExperiment")
   }
 
-  if (length(tool) == 1 && tolower(tool) == "all") {
-    tool <- c("DESeq2", "edgeR", "wilcoxon")
+  count_matrix <- SummarizedExperiment::assay(recordseq_data, "genomeCounts")
+  sample_metadata <- SummarizedExperiment::colData(recordseq_data)
+
+  if (!is.data.frame(sample_metadata)) {
+    sample_metadata <- as.data.frame(sample_metadata)
   }
 
-  for (method in tool) {
+  if (!is.null(compare_by) && !(compare_by %in% colnames(sample_metadata))) {
+    stop("compare_by column not found in metadata: ", compare_by)
+  }
+
+  if (length(de_methods) == 1 && tolower(de_methods) == "all") {
+    de_methods <- c("DESeq2", "edgeR", "wilcoxon")
+  }
+
+  for (method in de_methods) {
     if (!(method %in% c("DESeq2", "edgeR", "wilcoxon"))) {
-      stop("Invalid DE tool choice!")
+      stop("de_methods must be one or more of: DESeq2, edgeR, wilcoxon, or all")
     }
     if (method == "DESeq2") {
       out.deseq2 <- .deseq(
-        data,
-        metaData,
-        designFormula,
+        count_matrix,
+        sample_metadata,
+        model_design,
         output = "result",
-        independentFiltering = independentFiltering
+        use_independent_filtering = use_independent_filtering,
+        apply_lfc_shrinkage = shrink_log2_fold_change,
+        test = deseq2_test,
+        lrt_reduced_model = lrt_reduced_model,
+        contrast_by = if (deseq2_test == "Wald") compare_by else NULL
       )
-      rec <- .store_de_results(rec, "DESeq2", out.deseq2)
+      recordseq_data <- .store_de_results(recordseq_data, "DESeq2", out.deseq2)
     } else if (method == "edgeR") {
-      out.edger <- .edger(data, metaData, designFormula, output = "result")
-      rec <- .store_de_results(rec, "edgeR", out.edger)
+      out.edger <- .edger(
+        count_matrix,
+        sample_metadata,
+        model_design,
+        output = "result",
+        coefficient = edger_coefficient
+      )
+      recordseq_data <- .store_de_results(recordseq_data, "edgeR", out.edger)
     } else if (method == "wilcoxon") {
-      group <- colnames(metaData)[1]
-      n_groups <- length(unique(stats::na.omit(metaData[, group])))
+      group <- if (is.null(compare_by)) colnames(sample_metadata)[1] else compare_by
+      n_groups <- length(unique(stats::na.omit(sample_metadata[, group])))
       if (n_groups != 2) {
         msg <- paste0(
           "Wilcoxon test requires exactly two groups in the grouping column (",
@@ -996,7 +1402,7 @@ recoRdseq.DE <- function(rec,
           n_groups,
           "."
         )
-        if (length(tool) == 1) {
+        if (length(de_methods) == 1) {
           stop(msg)
         } else {
           warning(msg, " Skipping wilcoxon.")
@@ -1004,60 +1410,277 @@ recoRdseq.DE <- function(rec,
         }
       }
       out.wilcox <- .wilcoxon_test(
-        data,
-        metaData,
+        count_matrix,
+        sample_metadata,
         group,
         exclude_percentile = wilcoxon_exclude_percentile
       )
-      rec <- .store_de_results(rec, "wilcoxon", out.wilcox)
+      recordseq_data <- .store_de_results(recordseq_data, "wilcoxon", out.wilcox)
     }
   }
 
-  return(rec)
+  return(recordseq_data)
 }
 
-#' Filter top DE genes based on output of recoRdseq.DE function
+#' Filter differentially expressed features
 #'
-#' This function takes in the data frame generated by recoRdseq.DE and filters
-#' genes based on adjusted p-value.
+#' Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
+#' adjusted p-value threshold or top-\code{n} rank.
 #'
-#' @param genesDE data frame of genes with DE values generated by recoRdseq.DE
-#' @param p maximum adjusted p-value
-#' @param n maximum number of output genes (overrides p)
-#' @return vector of DE genes
+#' @param de_input Either:
+#'   \itemize{
+#'     \item a \code{data.frame} of DE results (must contain a \code{padj}
+#'       or \code{p.adj} column), or
+#'     \item a \linkS4class{SummarizedExperiment} returned by
+#'       \code{\link{recoRdseq.DE}}.
+#'   }
+#'   When a \linkS4class{SummarizedExperiment} is provided, results are pulled
+#'   automatically from \code{rowData}/\code{metadata} using \code{de_method}.
+#' @param de_method DE method to extract when \code{de_input} is a
+#'   \linkS4class{SummarizedExperiment}: \code{"DESeq2"} (default),
+#'   \code{"edgeR"}, or \code{"wilcoxon"}. Ignored when \code{de_input} is a
+#'   \code{data.frame}.
+#' @param max_adjusted_p_value Maximum adjusted p-value threshold (default:
+#'   0.05). Ignored when \code{top_n} is provided.
+#' @param top_n Maximum number of top-ranked genes to return (sorted by adjusted
+#'   p-value). Overrides \code{max_adjusted_p_value} when supplied. Values larger than the number
+#'   of available rows are truncated safely.
+#' @return A character vector of gene identifiers that pass the specified filter.
+#' @examples
+#' \donttest{
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
+#' deg <- recoRdseq.filterDEG(rec_de, de_method = "edgeR", max_adjusted_p_value = 0.05)
+#' }
 #' @export
-recoRdseq.filterDEG <- function(genesDE, p = 0.05, n = NULL) {
-  padj_col <- if ("padj" %in% colnames(genesDE)) {
+recoRdseq.filterDEG <- function(de_input,
+                                de_method = c("DESeq2", "edgeR", "wilcoxon"),
+                                max_adjusted_p_value = 0.05,
+                                top_n = NULL) {
+  de_method <- match.arg(de_method)
+
+  de_results <- NULL
+  if (inherits(de_input, "SummarizedExperiment")) {
+    de_results <- .get_de_results(de_input, de_method)
+    if (is.null(de_results)) {
+      stop("No ", de_method, " results found in recordseq_data. Run recoRdseq.DE() first.")
+    }
+  } else if (is.data.frame(de_input)) {
+    de_results <- de_input
+  } else {
+    stop("de_input must be either a data.frame or a SummarizedExperiment")
+  }
+
+  if (!is.numeric(max_adjusted_p_value) ||
+      length(max_adjusted_p_value) != 1 ||
+      is.na(max_adjusted_p_value) ||
+      max_adjusted_p_value < 0 ||
+      max_adjusted_p_value > 1) {
+    stop("max_adjusted_p_value must be a single numeric value between 0 and 1")
+  }
+  if (!is.null(top_n)) {
+    if (!is.numeric(top_n) || length(top_n) != 1 || is.na(top_n) || top_n < 1) {
+      stop("top_n must be a single positive integer when provided")
+    }
+    top_n <- as.integer(top_n)
+  }
+
+  padj_col <- if ("padj" %in% colnames(de_results)) {
     "padj"
-  } else if ("p.adj" %in% colnames(genesDE)) {
+  } else if ("p.adj" %in% colnames(de_results)) {
     "p.adj"
   } else {
     stop("No adjusted p-value column found (padj or p.adj)")
   }
 
-  gene_col <- if ("geneID" %in% colnames(genesDE)) {
+  gene_col <- if ("geneID" %in% colnames(de_results)) {
     "geneID"
-  } else if ("gene" %in% colnames(genesDE)) {
+  } else if ("gene" %in% colnames(de_results)) {
     "gene"
   } else {
     NULL
   }
 
-  if (is.null(n)) {
-    ord <- which(genesDE[[padj_col]] < p)
+  get_gene_ids <- function(idx) {
     if (!is.null(gene_col)) {
-      as.character(genesDE[[gene_col]][ord])
+      as.character(de_results[[gene_col]][idx])
     } else {
-      rownames(genesDE)[ord]
-    }
-  } else {
-    ord <- order(genesDE[[padj_col]])
-    if (!is.null(gene_col)) {
-      as.character(genesDE[[gene_col]][ord[1:n]])
-    } else {
-      rownames(genesDE)[ord[1:n]]
+      rownames(de_results)[idx]
     }
   }
+
+  if (is.null(top_n)) {
+    ord <- which(
+      !is.na(de_results[[padj_col]]) &
+        de_results[[padj_col]] < max_adjusted_p_value
+    )
+    get_gene_ids(ord)
+  } else {
+    ord <- order(de_results[[padj_col]], na.last = NA)
+    if (length(ord) == 0) {
+      return(character(0))
+    }
+    get_gene_ids(ord[seq_len(min(top_n, length(ord)))])
+  }
+}
+
+#' Save DEG list to file
+#'
+#' Writes a DEG list to CSV or TXT without quotes or numeric row indices.
+#'
+#' @param deg_list DEG list to save. Typically the character vector returned by
+#'   \code{\link{recoRdseq.filterDEG}}. A one-column \code{data.frame} is also accepted.
+#' @param output_file Output file path.
+#' @param file_format Output format: \code{"csv"} (default) or \code{"txt"}.
+#' @return Invisibly returns \code{output_file}.
+#' @examples
+#' \donttest{
+#' deg <- c("geneA", "geneB", "geneC")
+#' out <- tempfile(fileext = ".csv")
+#' recoRdseq.saveDEG(deg, out, file_format = "csv")
+#' }
+#' @export
+recoRdseq.saveDEG <- function(deg_list,
+                              output_file,
+                              file_format = c("csv", "txt")) {
+  file_format <- match.arg(file_format)
+  if (missing(output_file) || !is.character(output_file) || length(output_file) != 1) {
+    stop("output_file must be a single file path")
+  }
+
+  genes <- NULL
+  if (is.data.frame(deg_list)) {
+    if (ncol(deg_list) == 0) {
+      genes <- character(0)
+    } else {
+      first_col <- colnames(deg_list)[1]
+      genes <- as.character(deg_list[[first_col]])
+    }
+  } else {
+    genes <- as.character(deg_list)
+  }
+
+  out_dir <- dirname(output_file)
+  if (!dir.exists(out_dir)) {
+    dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  }
+
+  if (file_format == "csv") {
+    out_df <- data.frame(geneID = genes, stringsAsFactors = FALSE)
+    utils::write.table(
+      out_df,
+      file = output_file,
+      sep = ",",
+      quote = FALSE,
+      row.names = FALSE,
+      col.names = TRUE
+    )
+  } else {
+    writeLines(genes, con = output_file, sep = "\n", useBytes = TRUE)
+  }
+
+  invisible(output_file)
+}
+
+#' Save recoRdseq plots to PDF
+#'
+#' Saves one or more plot objects to PDF files.
+#'
+#' @param plot_objects A named list of plots (as returned by
+#'   \code{\link{recoRdseq.plot}}) or a single plot object.
+#' @param output_dir Directory where PDF files will be written.
+#' @param filename_prefix Prefix used for output filenames.
+#' @param width Plot width in inches.
+#' @param height Plot height in inches.
+#' @return Invisibly returns a character vector of saved file paths.
+#' @examples
+#' \donttest{
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+#' recoRdseq.savePlots(p, tempdir(), filename_prefix = "recordseq")
+#' }
+#' @export
+recoRdseq.savePlots <- function(plot_objects,
+                                output_dir = ".",
+                                filename_prefix = "recordseq_plot",
+                                width = 7,
+                                height = 5) {
+  if (!is.character(output_dir) || length(output_dir) != 1) {
+    stop("output_dir must be a single directory path")
+  }
+  if (!dir.exists(output_dir)) {
+    dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+  }
+  if (!is.character(filename_prefix) || length(filename_prefix) != 1 || nchar(filename_prefix) == 0) {
+    stop("filename_prefix must be a non-empty string")
+  }
+  if (!is.numeric(width) || length(width) != 1 || width <= 0) {
+    stop("width must be a positive number")
+  }
+  if (!is.numeric(height) || length(height) != 1 || height <= 0) {
+    stop("height must be a positive number")
+  }
+
+  if (!is.list(plot_objects)) {
+    plot_objects <- list(plot = plot_objects)
+  }
+  if (length(plot_objects) == 0) {
+    stop("plot_objects is empty")
+  }
+  if (is.null(names(plot_objects))) {
+    names(plot_objects) <- paste0("plot", seq_along(plot_objects))
+  }
+  names(plot_objects)[names(plot_objects) == ""] <- paste0(
+    "plot",
+    which(names(plot_objects) == "")
+  )
+
+  saved_files <- character(length(plot_objects))
+
+  save_one_plot <- function(plot_obj, file_path) {
+    if (inherits(plot_obj, "ggplot")) {
+      ggplot2::ggsave(
+        filename = file_path,
+        plot = plot_obj,
+        width = width,
+        height = height,
+        units = "in",
+        device = grDevices::pdf
+      )
+      return(invisible(NULL))
+    }
+
+    if (inherits(plot_obj, "pheatmap") && !is.null(plot_obj$gtable)) {
+      grDevices::pdf(file = file_path, width = width, height = height)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      grid::grid.newpage()
+      grid::grid.draw(plot_obj$gtable)
+      return(invisible(NULL))
+    }
+
+    if (inherits(plot_obj, "grob") || inherits(plot_obj, "gtable")) {
+      grDevices::pdf(file = file_path, width = width, height = height)
+      on.exit(grDevices::dev.off(), add = TRUE)
+      grid::grid.newpage()
+      grid::grid.draw(plot_obj)
+      return(invisible(NULL))
+    }
+
+    stop("Unsupported plot object class: ", paste(class(plot_obj), collapse = ", "))
+  }
+
+  for (i in seq_along(plot_objects)) {
+    nm <- gsub("[^[:alnum:]_]+", "_", names(plot_objects)[i])
+    file_path <- file.path(output_dir, paste0(filename_prefix, "_", nm, ".pdf"))
+    save_one_plot(plot_objects[[i]], file_path)
+    saved_files[i] <- file_path
+  }
+
+  invisible(saved_files)
 }
 
 .get_de_results <- function(rec, method) {
@@ -1091,20 +1714,58 @@ recoRdseq.filterDEG <- function(genesDE, p = 0.05, n = NULL) {
 # Palette + themes for publication-ready plots ---------------------------------
 
 .recordseq_palette <- function(n) {
+  # Nature Publishing Group (NPG) palette — the standard for Nature, Science, Cell
   base <- c(
-    "#1B9E77", # deep teal
-    "#D95F02", # burnt orange
-    "#7570B3", # muted violet
-    "#E7298A", # magenta
-    "#66A61E", # olive green
-    "#E6AB02", # mustard
-    "#A6761D", # brown
-    "#666666"  # graphite
+    "#E64B35",  # vermillion red
+    "#4DBBD5",  # sky blue
+    "#00A087",  # teal
+    "#3C5488",  # navy
+    "#F39B7F",  # salmon
+    "#8491B4",  # lavender slate
+    "#91D1C2",  # mint
+    "#DC0000",  # crimson
+    "#7E6148",  # umber
+    "#B09C85"   # warm taupe
   )
   if (n <= length(base)) {
     return(base[seq_len(n)])
   }
   grDevices::colorRampPalette(base)(n)
+}
+
+# Build a named color vector for every level of group_values.
+# Called once, immediately after sample filtering, so every plot in a
+# recoRdseq.plot() call shares an identical color scheme.
+#
+# user_colors: optional named character vector (e.g.
+#   c(Control = "#E64B35", Treatment = "#4DBBD5")). Unnamed vectors are
+#   matched positionally to group levels in their order of appearance.
+#   Any group not covered receives an automatic NPG colour.
+.build_group_colors <- function(group_values, user_colors = NULL) {
+  lvls        <- levels(factor(as.character(group_values),
+                               levels = unique(as.character(group_values))))
+  auto_colors <- stats::setNames(.recordseq_palette(length(lvls)), lvls)
+
+  if (!is.null(user_colors)) {
+    if (!is.character(user_colors)) {
+      stop("group_color_map must be a named character vector of valid colour codes ",
+           "(e.g. c(Control = '#E64B35', Treatment = '#4DBBD5'))")
+    }
+    # Accept unnamed vectors: assign positionally
+    if (is.null(names(user_colors))) {
+      names(user_colors) <- lvls[seq_along(user_colors)]
+    }
+    # Warn about names that don't match any group level
+    unknown <- setdiff(names(user_colors), lvls)
+    if (length(unknown) > 0L) {
+      warning("group_color_map contains name(s) not matching any group level: ",
+              paste(unknown, collapse = ", "))
+    }
+    # Override auto colors only for groups the user specified
+    valid <- intersect(names(user_colors), lvls)
+    auto_colors[valid] <- user_colors[valid]
+  }
+  auto_colors
 }
 
 .recordseq_theme_scatter <- function(base_size = 11, base_family = "Helvetica") {
@@ -1125,18 +1786,87 @@ recoRdseq.filterDEG <- function(genesDE, p = 0.05, n = NULL) {
 }
 
 .recordseq_theme_bar <- function(base_size = 11, base_family = "Helvetica") {
-  ggplot2::theme_minimal(base_size = base_size, base_family = base_family) +
+  ggplot2::theme_bw(base_size = base_size, base_family = base_family) +
     ggplot2::theme(
-      panel.grid.minor = ggplot2::element_blank(),
+      # Canvas — pure white, publication standard
+      plot.background    = ggplot2::element_rect(fill = "#FFFFFF", color = NA),
+      panel.background   = ggplot2::element_rect(fill = "#FFFFFF", color = NA),
+      # Panel: open top/right, single bottom axis line only
+      panel.border       = ggplot2::element_blank(),
+      axis.line.x        = ggplot2::element_line(color = "#444444", linewidth = 0.45),
+      axis.line.y        = ggplot2::element_blank(),
+      # Grid — faint horizontal lines only (Highcharts / Economist style)
+      panel.grid.major.y = ggplot2::element_line(color = "#EBEBEB", linewidth = 0.35),
       panel.grid.major.x = ggplot2::element_blank(),
-      panel.grid.major.y = ggplot2::element_line(color = "#D6D6CF", linewidth = 0.3),
-      legend.position = "top",
-      legend.title = ggplot2::element_blank(),
-      legend.key = ggplot2::element_blank(),
-      plot.background = ggplot2::element_rect(fill = "#FBFBF7", color = NA),
-      panel.background = ggplot2::element_rect(fill = "#FBFBF7", color = NA),
-      text = ggplot2::element_text(color = "#1A1A1A"),
-      axis.text = ggplot2::element_text(color = "#1A1A1A")
+      panel.grid.minor   = ggplot2::element_blank(),
+      # No tick marks
+      axis.ticks         = ggplot2::element_blank(),
+      # Axis text
+      axis.text.x        = ggplot2::element_text(
+                             angle = 90, hjust = 1, vjust = 0.5,
+                             color = "#444444", size = ggplot2::rel(0.85)
+                           ),
+      axis.text.y        = ggplot2::element_text(
+                             color = "#444444", size = ggplot2::rel(0.85)
+                           ),
+      # Axis titles — bold y-axis, suppress x (sample names are self-explanatory)
+      axis.title.x       = ggplot2::element_blank(),
+      axis.title.y       = ggplot2::element_text(
+                             color = "#222222", size = ggplot2::rel(0.9),
+                             face = "bold", margin = ggplot2::margin(r = 8)
+                           ),
+      # Title — centered, bold, charcoal (Nature / Cell house style)
+      plot.title         = ggplot2::element_text(
+                             hjust = 0.5, face = "bold",
+                             color = "#111111", size = ggplot2::rel(1.15),
+                             margin = ggplot2::margin(b = 6)
+                           ),
+      plot.subtitle      = ggplot2::element_text(
+                             hjust = 0.5, color = "#666666",
+                             size = ggplot2::rel(0.88),
+                             margin = ggplot2::margin(b = 8)
+                           ),
+      plot.caption       = ggplot2::element_text(
+                             hjust = 1, color = "#888888",
+                             size = ggplot2::rel(0.75), face = "italic"
+                           ),
+      # Legend — compact, top-aligned, no decorations
+      legend.position    = "top",
+      legend.title       = ggplot2::element_blank(),
+      legend.key         = ggplot2::element_blank(),
+      legend.background  = ggplot2::element_blank(),
+      legend.text        = ggplot2::element_text(color = "#333333", size = ggplot2::rel(0.85)),
+      legend.spacing.x   = ggplot2::unit(0.35, "cm"),
+      # Margins
+      plot.margin        = ggplot2::margin(12, 16, 10, 10)
+    )
+}
+
+.recordseq_theme_volcano <- function(base_size = 11, base_family = "Helvetica") {
+  ggplot2::theme_bw(base_size = base_size, base_family = base_family) +
+    ggplot2::theme(
+      plot.background   = ggplot2::element_rect(fill = "#FFFFFF", color = NA),
+      panel.background  = ggplot2::element_rect(fill = "#FFFFFF", color = NA),
+      panel.border      = ggplot2::element_rect(fill = NA, color = "#444444",
+                                                linewidth = 0.4),
+      panel.grid.major  = ggplot2::element_line(color = "#F0F0F0", linewidth = 0.3),
+      panel.grid.minor  = ggplot2::element_blank(),
+      axis.ticks        = ggplot2::element_line(color = "#444444", linewidth = 0.3),
+      axis.ticks.length = ggplot2::unit(3, "pt"),
+      axis.text         = ggplot2::element_text(color = "#444444",
+                                                size = ggplot2::rel(0.85)),
+      axis.title        = ggplot2::element_text(color = "#222222",
+                                                size = ggplot2::rel(0.95),
+                                                face = "bold"),
+      plot.title        = ggplot2::element_text(hjust = 0.5, face = "bold",
+                                                color = "#111111",
+                                                size = ggplot2::rel(1.15),
+                                                margin = ggplot2::margin(b = 6)),
+      plot.caption      = ggplot2::element_text(hjust = 0.5, color = "#888888",
+                                                size = ggplot2::rel(0.75),
+                                                face = "italic"),
+      legend.position   = "none",
+      plot.margin       = ggplot2::margin(12, 16, 10, 10)
     )
 }
 
@@ -1144,101 +1874,144 @@ recoRdseq.filterDEG <- function(genesDE, p = 0.05, n = NULL) {
   grDevices::colorRampPalette(c("#1F2A44", "#FBFBF7", "#A63D40"))(n)
 }
 
-#' Plot Record-seq results
+#' Visualize Record-seq results
 #'
-#' This function generates plots for visualizing multiple aspects of the data,
-#' including bar plots, PCA plots, UMAP plots, heatmaps, and volcano plots.
+#' Generates publication-ready plots for multiple aspects of Record-seq data,
+#' including sample-level bar charts, PCA, UMAP, clustered heatmaps, and
+#' volcano plots.
 #'
-#' @param rec A SummarizedExperiment object containing assays and metadata
-#' @param plots Character vector indicating which plots to generate
-#' @param assay_name Assay to use for plotting (default: "normCounts" if present, else "genomeCounts")
-#' @param group Metadata column to use for grouping (default: first column)
-#' @param bar_metric Column name in colData to use for the bar plot (e.g., "identifiedSpacers").
-#'   If NULL, a sensible default is chosen when available.
-#' @param de_method Differential analysis method to use for volcano plot
-#' @param top_features Number of most variable features to use in PCA/UMAP/heatmap
-#' @return A named list of plot objects
+#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing assays and
+#'   sample metadata.
+#' @param plot_types Character vector specifying which plot types to generate.
+#'   Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},
+#'   \code{"heatmap"}, and \code{"volcano"}.
+#' @param data_assay Name of the assay to use for ordination and heatmap
+#'   (default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).
+#' @param color_by Name of the \code{colData} column used for color grouping
+#'   (default: first column).
+#' @param bar_value Name of the \code{colData} column to display in the bar
+#'   chart (e.g. \code{"identifiedSpacers"}). When \code{NULL}, a sensible
+#'   default is chosen or library size is used as fallback.
+#' @param volcano_de_method DE method whose results are used for the volcano plot;
+#'   must match a key in \code{S4Vectors::metadata(recordseq_data)} (default:
+#'   \code{"DESeq2"}).
+#' @param top_variable_features Number of most variable features to use for PCA, UMAP,
+#'   and heatmap (default: 500).
+#' @param max_adjusted_p_value Adjusted p-value threshold for the volcano plot
+#'   (default: 0.1). Dotted horizontal line and coloring cutoff.
+#' @param min_abs_log2_fold_change Absolute log\eqn{_2} fold-change threshold for the
+#'   volcano plot (default: 0.5). Dotted vertical lines are drawn at
+#'   \code{+/-min_abs_log2_fold_change}.
+#' @param volcano_top_labels_per_direction Number of top genes to label per direction (up and
+#'   down) in the volcano plot, ranked by
+#'   \eqn{-\log_{10}(\mathrm{padj}) \times |\mathrm{lfc}|} (default: 5).
+#' @param group_color_map Optional named character vector of hex colour codes that
+#'   maps group labels to colours, e.g.
+#'   \code{c(Control = "#E64B35", Treatment = "#4DBBD5")}. Names must match
+#'   the values in the column specified by \code{color_by}. An unnamed vector is
+#'   matched positionally to groups in the order they first appear in the data.
+#'   Any group not covered by the user-supplied vector is assigned a colour
+#'   automatically from the built-in NPG palette. When \code{NULL} (default),
+#'   all colours are assigned automatically.
+#' @return A named list of plot objects (\code{ggplot2} or \code{pheatmap}).
+#' @examples
+#' \donttest{
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+#' plots$bar
+#' plots$pca
+#' }
 #' @export
-recoRdseq.plot <- function(rec,
-                           plots = c("bar", "pca", "umap", "heatmap", "volcano"),
-                           assay_name = NULL,
-                           group = NULL,
-                           bar_metric = NULL,
-                           de_method = "DESeq2",
-                           top_features = 500) {
-  if (!inherits(rec, "SummarizedExperiment")) {
-    stop("rec must be a SummarizedExperiment")
+recoRdseq.plot <- function(recordseq_data,
+                           plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
+                           data_assay = NULL,
+                           color_by = NULL,
+                           bar_value = NULL,
+                           volcano_de_method = "DESeq2",
+                           top_variable_features = 500,
+                           max_adjusted_p_value = 0.1,
+                           min_abs_log2_fold_change = 0.5,
+                           volcano_top_labels_per_direction = 5L,
+                           group_color_map = NULL) {
+  if (!inherits(recordseq_data, "SummarizedExperiment")) {
+    stop("recordseq_data must be a SummarizedExperiment")
   }
+  # Preserve user-supplied color map before the local `group_colors` variable
+  # is built by .build_group_colors() below.
+  user_colors <- group_color_map
 
-  if (is.null(assay_name)) {
-    assay_name <- if ("normCounts" %in% SummarizedExperiment::assayNames(rec)) {
+  if (is.null(data_assay)) {
+    data_assay <- if ("normCounts" %in% SummarizedExperiment::assayNames(recordseq_data)) {
       "normCounts"
     } else {
       "genomeCounts"
     }
   }
 
-  data <- SummarizedExperiment::assay(rec, assay_name)
-  data <- .coerce_numeric_matrix(data, context = assay_name)
-  metaData <- as.data.frame(SummarizedExperiment::colData(rec))
+  data <- SummarizedExperiment::assay(recordseq_data, data_assay)
+  data <- .coerce_numeric_matrix(data, context = data_assay)
+  sample_metadata <- as.data.frame(SummarizedExperiment::colData(recordseq_data))
 
-  if (!is.null(group) && !(group %in% colnames(metaData))) {
-    stop("group column not found in metadata")
+  if (!is.null(color_by) && !(color_by %in% colnames(sample_metadata))) {
+    stop("color_by column not found in metadata")
   }
-  group_col <- if (!is.null(group)) {
-    group
-  } else if (ncol(metaData) > 0) {
-    colnames(metaData)[1]
+  group_col <- if (!is.null(color_by)) {
+    color_by
+  } else if (ncol(sample_metadata) > 0) {
+    colnames(sample_metadata)[1]
   } else {
     NULL
   }
-  group_values <- if (!is.null(group_col) && group_col %in% colnames(metaData)) {
-    metaData[[group_col]]
+  group_values <- if (!is.null(group_col) && group_col %in% colnames(sample_metadata)) {
+    sample_metadata[[group_col]]
   } else {
     rep("group", ncol(data))
   }
   group_values <- factor(as.character(group_values), levels = unique(as.character(group_values)))
-  group_colors <- .recordseq_palette(length(levels(group_values)))
-  names(group_colors) <- levels(group_values)
+  # Build color map once — all plots in this call share identical group colors.
+  # User-supplied colors (via the group_color_map argument) take precedence;
+  # any uncovered group is filled from the automatic NPG palette.
+  group_colors <- .build_group_colors(group_values, user_colors = user_colors)
 
-  if (!identical(rownames(metaData), colnames(data))) {
-    common <- intersect(rownames(metaData), colnames(data))
+  if (!identical(rownames(sample_metadata), colnames(data))) {
+    common <- intersect(rownames(sample_metadata), colnames(data))
     if (length(common) == 0) {
       stop("No overlapping sample names between data and metadata")
     }
     data <- data[, common, drop = FALSE]
-    metaData <- metaData[common, , drop = FALSE]
-    if (!is.null(group_col) && !is.na(group_col) && group_col %in% colnames(metaData)) {
-      group_values <- factor(as.character(metaData[[group_col]]), levels = levels(group_values))
+    sample_metadata <- sample_metadata[common, , drop = FALSE]
+    if (!is.null(group_col) && !is.na(group_col) && group_col %in% colnames(sample_metadata)) {
+      group_values <- factor(as.character(sample_metadata[[group_col]]), levels = levels(group_values))
     } else {
       group_values <- factor(rep("group", ncol(data)))
     }
-    group_colors <- .recordseq_palette(length(levels(group_values)))
-    names(group_colors) <- levels(group_values)
+    group_colors <- .build_group_colors(group_values, user_colors = user_colors)
   }
 
-  plots <- tolower(plots)
+  plot_types <- tolower(plot_types)
   out <- list()
 
-  if ("bar" %in% plots) {
-    metric <- bar_metric
+  if ("bar" %in% plot_types) {
+    metric <- bar_value
     if (is.null(metric)) {
-      if ("identifiedSpacers" %in% colnames(metaData)) {
+      if ("identifiedSpacers" %in% colnames(sample_metadata)) {
         metric <- "identifiedSpacers"
-      } else if ("uniqueSpacers" %in% colnames(metaData)) {
+      } else if ("uniqueSpacers" %in% colnames(sample_metadata)) {
         metric <- "uniqueSpacers"
-      } else if ("genomeCounts" %in% colnames(metaData)) {
+      } else if ("genomeCounts" %in% colnames(sample_metadata)) {
         metric <- "genomeCounts"
       } else {
         metric <- NULL
       }
     }
 
-    if (!is.null(metric) && metric %in% colnames(metaData)) {
-      y <- metaData[[metric]]
+    if (!is.null(metric) && metric %in% colnames(sample_metadata)) {
+      y <- sample_metadata[[metric]]
       ylab <- metric
     } else {
-      raw_counts <- SummarizedExperiment::assay(rec, "genomeCounts")
+      raw_counts <- SummarizedExperiment::assay(recordseq_data, "genomeCounts")
       raw_counts <- raw_counts[, colnames(data), drop = FALSE]
       y <- colSums(raw_counts)
       ylab <- "Library size (genomeCounts)"
@@ -1252,18 +2025,17 @@ recoRdseq.plot <- function(rec,
       stringsAsFactors = FALSE
     )
     out$bar <- ggplot2::ggplot(df, ggplot2::aes(x = sample, y = value, fill = group)) +
-      ggplot2::geom_col(width = 0.85, color = "#2B2D42", linewidth = 0.15) +
+      ggplot2::geom_col(width = 0.72, color = NA) +
       ggplot2::scale_fill_manual(values = group_colors, drop = FALSE) +
       ggplot2::labs(x = NULL, y = ylab) +
-      .recordseq_theme_bar() +
-      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 90, vjust = 0.5, hjust = 1))
+      .recordseq_theme_bar()
   }
 
-  if ("pca" %in% plots) {
+  if ("pca" %in% plot_types) {
     pca_input <- data
-    if (!is.null(top_features) && nrow(pca_input) > top_features) {
+    if (!is.null(top_variable_features) && nrow(pca_input) > top_variable_features) {
       vars <- matrixStats::rowVars(pca_input)
-      top_idx <- order(vars, decreasing = TRUE)[seq_len(top_features)]
+      top_idx <- order(vars, decreasing = TRUE)[seq_len(top_variable_features)]
       pca_input <- pca_input[top_idx, , drop = FALSE]
     }
     pca <- stats::prcomp(t(pca_input), center = TRUE, scale. = TRUE)
@@ -1292,14 +2064,14 @@ recoRdseq.plot <- function(rec,
       .recordseq_theme_scatter()
   }
 
-  if ("umap" %in% plots) {
+  if ("umap" %in% plot_types) {
     if (!requireNamespace("umap", quietly = TRUE)) {
       warning("UMAP plot requested but umap package is not installed")
     } else {
       umap_input <- data
-      if (!is.null(top_features) && nrow(umap_input) > top_features) {
+      if (!is.null(top_variable_features) && nrow(umap_input) > top_variable_features) {
         vars <- matrixStats::rowVars(umap_input)
-        top_idx <- order(vars, decreasing = TRUE)[seq_len(top_features)]
+        top_idx <- order(vars, decreasing = TRUE)[seq_len(top_variable_features)]
         umap_input <- umap_input[top_idx, , drop = FALSE]
       }
       set.seed(1)
@@ -1326,15 +2098,15 @@ recoRdseq.plot <- function(rec,
     }
   }
 
-  if ("heatmap" %in% plots) {
+  if ("heatmap" %in% plot_types) {
     heat_input <- data
-    if (!is.null(top_features) && nrow(heat_input) > top_features) {
+    if (!is.null(top_variable_features) && nrow(heat_input) > top_variable_features) {
       vars <- matrixStats::rowVars(heat_input)
-      top_idx <- order(vars, decreasing = TRUE)[seq_len(top_features)]
+      top_idx <- order(vars, decreasing = TRUE)[seq_len(top_variable_features)]
       heat_input <- heat_input[top_idx, , drop = FALSE]
     }
     annotation <- NULL
-    if (!is.null(group_col) && group_col %in% colnames(metaData)) {
+    if (!is.null(group_col) && group_col %in% colnames(sample_metadata)) {
       annotation <- data.frame(group = group_values)
       rownames(annotation) <- colnames(data)
     }
@@ -1352,17 +2124,17 @@ recoRdseq.plot <- function(rec,
     )
   }
 
-  if ("volcano" %in% plots) {
-    res <- .get_de_results(rec, de_method)
+  if ("volcano" %in% plot_types) {
+    res <- .get_de_results(recordseq_data, volcano_de_method)
     if (is.null(res)) {
-      warning("No DE results found for method: ", de_method)
+      warning("No DE results found for method: ", volcano_de_method)
     } else {
-      res_df <- as.data.frame(res)
+      res_df         <- as.data.frame(res)
       lfc_candidates <- grep("^log2FoldChange", colnames(res_df), value = TRUE)
       if (length(lfc_candidates) == 0) {
         stop("No log2FoldChange column found in DE results")
       }
-      lfc_col <- lfc_candidates[1]
+      lfc_col  <- lfc_candidates[1]
       padj_col <- if ("padj" %in% colnames(res_df)) {
         "padj"
       } else if ("p.adj" %in% colnames(res_df)) {
@@ -1373,29 +2145,167 @@ recoRdseq.plot <- function(rec,
         stop("No p-value column found in DE results")
       }
 
-      padj <- res_df[[padj_col]]
-      padj[padj == 0] <- .Machine$double.xmin
-      df <- data.frame(
-        gene = if ("geneID" %in% colnames(res_df)) res_df$geneID else rownames(res_df),
+      padj_vals <- res_df[[padj_col]]
+      padj_vals[is.na(padj_vals)]  <- 1            # NA → not significant
+      padj_vals[padj_vals == 0]    <- .Machine$double.xmin
+
+      df_v <- data.frame(
+        gene           = if ("geneID" %in% colnames(res_df)) res_df$geneID else rownames(res_df),
         log2FoldChange = res_df[[lfc_col]],
-        padj = padj,
+        padj           = padj_vals,
         stringsAsFactors = FALSE
       )
-      df$neglog10padj <- -log10(df$padj)
-      df$signif <- ifelse(df$padj < 0.05 & abs(df$log2FoldChange) > 1, "significant", "ns")
+      df_v <- df_v[is.finite(df_v$log2FoldChange) & is.finite(df_v$padj), , drop = FALSE]
+      df_v$neglog10padj <- -log10(df_v$padj)
 
-      volcano_cols <- c(significant = "#E15759", ns = "#2B2D42")
-      out$volcano <- ggplot2::ggplot(df, ggplot2::aes(x = log2FoldChange, y = neglog10padj)) +
-        ggplot2::geom_hline(yintercept = -log10(0.05), color = "#8A8A85", linewidth = 0.3) +
-        ggplot2::geom_vline(xintercept = c(-1, 1), color = "#8A8A85", linewidth = 0.3) +
-        ggplot2::geom_point(
-          ggplot2::aes(color = signif),
-          size = 1.4,
-          alpha = 0.9
+      # Classify genes using caller-supplied thresholds
+      df_v$direction <- ifelse(
+        df_v$padj < max_adjusted_p_value &
+          df_v$log2FoldChange > min_abs_log2_fold_change,
+        "up",
+        ifelse(
+          df_v$padj < max_adjusted_p_value &
+            df_v$log2FoldChange < -min_abs_log2_fold_change,
+          "down",
+          "ns"
+        )
+      )
+
+      # Colours inherit from the group palette:
+      #   up   → group_colors[2]  (the "treatment" / second level)
+      #   down → group_colors[1]  (the reference / first level)
+      up_col   <- unname(group_colors[min(2L, length(group_colors))])
+      down_col <- unname(group_colors[1L])
+
+      # Pick top labels per direction ranked by -log10(padj) × |lfc|
+      rank_top_genes <- function(d, n) {
+        if (nrow(d) == 0L) return(d)
+        sc <- d$neglog10padj * abs(d$log2FoldChange)
+        d[order(sc, decreasing = TRUE)[seq_len(min(n, nrow(d)))], , drop = FALSE]
+      }
+      label_up <- rank_top_genes(
+        df_v[df_v$direction == "up", ],
+        volcano_top_labels_per_direction
+      )
+      label_down <- rank_top_genes(
+        df_v[df_v$direction == "down", ],
+        volcano_top_labels_per_direction
+      )
+
+      x_lim     <- ceiling(max(abs(df_v$log2FoldChange), na.rm = TRUE) * 1.05)
+      y_max_val <- max(df_v$neglog10padj, na.rm = TRUE)
+      n_up      <- sum(df_v$direction == "up")
+      n_down    <- sum(df_v$direction == "down")
+
+      p_v <- ggplot2::ggplot(df_v, ggplot2::aes(x = log2FoldChange, y = neglog10padj)) +
+        # Dotted threshold reference lines
+        ggplot2::geom_hline(
+          yintercept = -log10(max_adjusted_p_value),
+          linetype   = "dotted", color = "#555555", linewidth = 0.45
         ) +
-        ggplot2::scale_color_manual(values = volcano_cols) +
-        ggplot2::labs(x = "log2 fold change", y = "-log10(adj. p-value)") +
-        .recordseq_theme_scatter()
+        ggplot2::geom_vline(
+          xintercept = c(-min_abs_log2_fold_change, min_abs_log2_fold_change),
+          linetype   = "dotted", color = "#555555", linewidth = 0.45
+        ) +
+        # Points: ns first so significant genes render on top
+        ggplot2::geom_point(
+          data  = df_v[df_v$direction == "ns",   , drop = FALSE],
+          color = "#CCCCCC", size = 1.1, alpha = 0.45
+        ) +
+        ggplot2::geom_point(
+          data  = df_v[df_v$direction == "down", , drop = FALSE],
+          color = down_col, size = 1.8, alpha = 0.90
+        ) +
+        ggplot2::geom_point(
+          data  = df_v[df_v$direction == "up",   , drop = FALSE],
+          color = up_col,   size = 1.8, alpha = 0.90
+        )
+
+      # Gene labels — ggrepel preferred, plain geom_text as fallback
+      if ((nrow(label_up) + nrow(label_down)) > 0L) {
+        if (requireNamespace("ggrepel", quietly = TRUE)) {
+          if (nrow(label_up) > 0L) {
+            p_v <- p_v + ggrepel::geom_text_repel(
+              data          = label_up,
+              ggplot2::aes(label = gene),
+              color         = up_col,
+              size          = 2.8,
+              fontface      = "italic",
+              segment.size  = 0.25,
+              segment.color = up_col,
+              box.padding   = 0.45,
+              point.padding = 0.2,
+              max.overlaps  = Inf,
+              min.segment.length = 0,
+              nudge_x       =  0.4,
+              nudge_y       =  0.5
+            )
+          }
+          if (nrow(label_down) > 0L) {
+            p_v <- p_v + ggrepel::geom_text_repel(
+              data          = label_down,
+              ggplot2::aes(label = gene),
+              color         = down_col,
+              size          = 2.8,
+              fontface      = "italic",
+              segment.size  = 0.25,
+              segment.color = down_col,
+              box.padding   = 0.45,
+              point.padding = 0.2,
+              max.overlaps  = Inf,
+              min.segment.length = 0,
+              nudge_x       = -0.4,
+              nudge_y       =  0.5
+            )
+          }
+        } else {
+          # Fallback: plain geom_text with directional nudge
+          label_all <- rbind(label_up, label_down)
+          p_v <- p_v +
+            ggplot2::geom_text(
+              data     = label_all,
+              ggplot2::aes(label = gene),
+              color    = ifelse(label_all$direction == "up", up_col, down_col),
+              size     = 2.8,
+              fontface = "italic",
+              nudge_x  = ifelse(label_all$direction == "up", 0.4, -0.4),
+              nudge_y  = 0.5
+            )
+        }
+      }
+
+      # Up / down gene counts annotated in the upper corners
+      p_v <- p_v +
+        ggplot2::annotate(
+          "text",
+          x = x_lim * 0.93, y = y_max_val * 0.97,
+          label = paste0("\u2191 ", n_up),
+          hjust = 1, size = 3.5, fontface = "bold", color = up_col
+        ) +
+        ggplot2::annotate(
+          "text",
+          x = -x_lim * 0.93, y = y_max_val * 0.97,
+          label = paste0("\u2193 ", n_down),
+          hjust = 0, size = 3.5, fontface = "bold", color = down_col
+        ) +
+        ggplot2::labs(
+          x       = expression(log[2]~"fold change"),
+          y       = expression(-log[10]~"(adj. p-value)"),
+          caption = paste0(
+            "Thresholds: padj < ", max_adjusted_p_value,
+            "  |log\u2082FC| > ", min_abs_log2_fold_change
+          )
+        ) +
+        ggplot2::scale_x_continuous(
+          limits = c(-x_lim, x_lim),
+          expand = ggplot2::expansion(0.02)
+        ) +
+        ggplot2::scale_y_continuous(
+          expand = ggplot2::expansion(mult = c(0.01, 0.07))
+        ) +
+        .recordseq_theme_volcano()
+
+      out$volcano <- p_v
     }
   }
 

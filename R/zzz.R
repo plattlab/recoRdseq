@@ -6,6 +6,9 @@ utils::globalVariables(
     "UMAP2",
     "log2FoldChange",
     "neglog10padj",
+    "sig_label",
+    "direction",
+    "gene",
     "group",
     "sample",
     "value"

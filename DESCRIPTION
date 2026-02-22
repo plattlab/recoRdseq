@@ -1,16 +1,28 @@
 Package: recoRdseq
 Type: Package
-Title: Record-Seq Secondary Analysis of Data
+Title: Secondary Analysis of Record-Seq Data
 Version: 2.0.0
-Date: 2026-02-06
-Authors@R: person("Tanmay", "Tanna", email = "ttanna@ethz.ch", role = c("aut", "cre"))
-Description: Provides a suite of functions for the secondary analysis of
-    Record-seq data, enabling users to import feature count matrices,
-    preprocess and normalize data, perform differential abundance analysis,
-    and generate publication-ready visualizations.
+Authors@R: person("Tanmay", "Tanna",
+    email = "ttanna@ethz.ch",
+    role = c("aut", "cre"),
+    comment = c(ORCID = "0000-0002-1150-0188"))
+Description:
+    Provides a complete toolkit for secondary analysis of Record-seq
+    (transcriptional recording) data.
+    Starting from featureCounts-style genome count matrices, the package
+    supports sample quality control, outlier detection, flexible
+    normalization (DESeq2 VST/rlog, TMM, total-count, RT-Cas1/Cas2), and
+    differential abundance analysis via DESeq2, edgeR, or a bespoke
+    Wilcoxon rank-sum test adapted for sparse spacer-acquisition data.
+    All results are stored in a SummarizedExperiment container and
+    publication-ready visualizations (bar charts, PCA, UMAP, heatmaps,
+    volcano plots) are generated using ggplot2 with a Nature-style
+    color palette.
 License: MIT + file LICENSE
 Encoding: UTF-8
-Depends: R (>= 4.1.0)
+NeedsCompilation: no
+LazyData: false
+Depends: R (>= 4.2.0)
 Imports:
     SummarizedExperiment,
     S4Vectors,
@@ -18,12 +30,19 @@ Imports:
     edgeR,
     matrixStats,
     ggplot2,
-    pheatmap
+    pheatmap,
+    grDevices,
+    stats,
+    utils
 Suggests:
     umap,
     apeglm,
+    ggrepel,
+    BiocStyle,
     knitr,
-    rmarkdown
+    rmarkdown,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
 biocViews:
     RNASeq,
     Sequencing,
@@ -33,5 +52,5 @@ biocViews:
     Visualization
 URL: https://github.com/plattlab/recoRdseq
 BugReports: https://github.com/plattlab/recoRdseq/issues
-RoxygenNote: 7.3.0
+RoxygenNote: 7.3.3
 VignetteBuilder: knitr

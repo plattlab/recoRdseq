@@ -2,25 +2,72 @@
 % Please edit documentation in R/recoRdseq.R
 \name{recoRdseq.DE}
 \alias{recoRdseq.DE}
-\title{Find differentially expressed genes using Record-seq data}
+\title{Differential abundance analysis for Record-seq data}
 \usage{
-recoRdseq.DE(rec, designFormula, tool = c("DESeq2", "edgeR", "wilcoxon"), independentFiltering = TRUE, wilcoxon_exclude_percentile = 50)
+recoRdseq.DE(
+  recordseq_data,
+  model_design = NULL,
+  de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+  use_independent_filtering = TRUE,
+  wilcoxon_exclude_percentile = 50,
+  compare_by = NULL,
+  deseq2_test = c("Wald", "LRT"),
+  lrt_reduced_model = ~1,
+  shrink_log2_fold_change = TRUE,
+  edger_coefficient = NULL
+)
 }
 \arguments{
-\item{rec}{A SummarizedExperiment object containing genome counts as assays and metadata as colData.}
+\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing a
+\code{genomeCounts} assay and sample metadata in \code{colData}.}
 
-\item{designFormula}{Any permitted combination of metaData factors in the metaData matrix, starting with "~".}
+\item{model_design}{A formula string beginning with \code{"~"} specifying
+the model design (e.g. \code{"~Condition"}). When omitted, the first
+column of \code{colData} is used.}
 
-\item{tool}{Differential expression method. Can be 'DESeq2', 'edgeR', 'wilcoxon', or 'all'.}
+\item{de_methods}{Character vector specifying the DE method(s): \code{"DESeq2"},
+\code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}. Multiple values may
+be supplied.}
 
-\item{independentFiltering}{Logical indicating whether to use independent filtering in DESeq2.}
+\item{use_independent_filtering}{Logical; whether to use independent filtering in
+DESeq2 results (default: \code{TRUE}).}
 
-\item{wilcoxon_exclude_percentile}{Percentile threshold (0-100) for excluding low-median genes under the Wilcoxon test (default: 50).}
+\item{wilcoxon_exclude_percentile}{Numeric (0–100); for the Wilcoxon test,
+genes whose median expression in the non-sparse group falls below this
+percentile are excluded (default: 50).}
+
+\item{compare_by}{Optional metadata column used as the primary grouping
+variable for DESeq2 contrasts and the Wilcoxon test. If \code{NULL}, the
+first design variable with \eqn{\ge 2} groups is used.}
+
+\item{deseq2_test}{DESeq2 test type: \code{"Wald"} (default) or
+\code{"LRT"}.}
+
+\item{lrt_reduced_model}{Reduced formula used when \code{deseq2_test = "LRT"}
+(default: \code{~1}).}
+
+\item{shrink_log2_fold_change}{Logical; apply \code{apeglm}-based log2 fold-change
+shrinkage when available for DESeq2 Wald contrasts (default: \code{TRUE}).}
+
+\item{edger_coefficient}{Optional coefficient specification passed to
+\code{edgeR::glmQLFTest}. May be a numeric index or coefficient name.}
 }
 \value{
-SummarizedExperiment with DE results stored in rowData.
+The input \linkS4class{SummarizedExperiment} with DE results appended
+  to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
+  \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
 }
 \description{
-This function takes in a SummarizedExperiment object and performs differential abundance analysis
-using the specified tool(s).
+Performs differential abundance analysis on the \code{genomeCounts} assay
+of the input \linkS4class{SummarizedExperiment} using one or more methods.
+Results are stored in both \code{rowData} and \code{S4Vectors::metadata()}.
+}
+\examples{
+\donttest{
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+rec_de <- recoRdseq.DE(rec_pp, de_methods = "edgeR")
+head(S4Vectors::metadata(rec_de)$edgeR_results)
+}
 }

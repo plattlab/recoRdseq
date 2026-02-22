@@ -1,0 +1,31 @@
+name: bioconductor-checks
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+jobs:
+  bioc-check:
+    runs-on: ubuntu-latest
+    container: bioconductor/bioconductor_docker:RELEASE_3_22
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install CRAN helpers
+        run: |
+          Rscript -e 'install.packages(c("BiocManager", "rcmdcheck"), repos = "https://cloud.r-project.org")'
+
+      - name: Install package dependencies
+        run: |
+          Rscript -e 'BiocManager::install(c("BiocCheck", "DESeq2", "edgeR", "pheatmap", "umap", "apeglm", "ggrepel", "BiocStyle", "SummarizedExperiment", "S4Vectors", "matrixStats"), ask = FALSE, update = FALSE)'
+
+      - name: Run BiocCheck
+        run: |
+          Rscript -e 'BiocCheck::BiocCheck(".", quitWithStatus = TRUE)'
+
+      - name: Run R CMD check
+        run: |
+          Rscript -e 'rcmdcheck::rcmdcheck(args = c("--no-manual", "--as-cran"), error_on = "warning", check_dir = "check")'

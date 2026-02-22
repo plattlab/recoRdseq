@@ -1,8 +1,16 @@
 ---
 title: "recoRdseq: Record-seq Secondary Analysis Tutorial"
-author: "Tanmay Tanna"
-date: "`r Sys.Date()`"
-output: rmarkdown::html_vignette
+author:
+  - name: Tanmay Tanna
+    affiliation: ETH Zürich
+    email: ttanna@ethz.ch
+date: "`r doc_date()`"
+package: "`r pkg_ver('recoRdseq')`"
+output:
+  BiocStyle::html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
 vignette: >
   %\VignetteIndexEntry{recoRdseq Tutorial}
   %\VignetteEngine{knitr::rmarkdown}
@@ -11,10 +19,12 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
+  collapse  = TRUE,
+  comment   = "#>",
   fig.width = 7,
-  fig.height = 5
+  fig.height = 5,
+  message   = FALSE,
+  warning   = FALSE
 )
 ```
 
@@ -60,14 +70,18 @@ head(rowData(rec))
 ## Preprocess (Filtering + Outlier Detection)
 
 `recoRdseq.preprocess()` filters genes and samples based on minimum counts and
-detects outliers using the package's z-score based method.
+detects outliers using the package's z-score based method. Replicate groups can
+be supplied explicitly with `group_by`.
 
 ```{r}
 rec_pp <- recoRdseq.preprocess(
   rec,
-  minCountsPerSample = 5000,
-  removeLowestGenePercent = NULL,
-  max_z_score = 3
+  min_sample_counts = 5000,
+  remove_low_count_feature_percent = NULL,
+  outlier_z_threshold = 3,
+  group_by = "Condition",
+  outlier_side = "low",
+  outlier_min_deficit_fraction = 0.25
 )
 
 rec_pp
@@ -81,41 +95,62 @@ It also computes a Kolmogorov-Smirnov (KS) statistic across experimental groups
 (defined by the first metadata column) and warns if any pair exceeds 0.25.
 
 ```{r}
-rec_vst <- recoRdseq.transform(rec_pp, transformation = "vst")
+rec_vst <- recoRdseq.transform(rec_pp, method = "vst")
 assayNames(rec_vst)
+```
+
+Use `normalize_by` to set the group factor used for DESeq2-based normalization
+design (`vst`/`rlog`/`sizeFactorNorm`) and for KS warning comparisons:
+
+```{r}
+rec_vst <- recoRdseq.transform(
+  rec_pp,
+  method = "vst",
+  normalize_by = "Condition"
+)
 ```
 
 Other supported normalization methods:
 
 ```{r}
-rec_total <- recoRdseq.transform(rec_pp, transformation = "totalCount")
-rec_tmm <- recoRdseq.transform(rec_pp, transformation = "tmm")
-rec_sf <- recoRdseq.transform(rec_pp, transformation = "sizeFactorNorm")
+rec_total <- recoRdseq.transform(rec_pp, method = "totalCount")
+rec_tmm <- recoRdseq.transform(rec_pp, method = "tmm")
+rec_sf <- recoRdseq.transform(rec_pp, method = "sizeFactorNorm")
 ```
 
 ## Differential Abundance Analysis
 
 `recoRdseq.DE()` supports DESeq2, edgeR, and a Wilcoxon rank-sum test for sparse
 datasets (with an exclusion criterion for low-median genes that are zero only in
-one group).
+one group). DESeq2 testing mode is explicit (`Wald` vs `LRT`).
 
 ```{r}
 # Multi-group differential abundance (DESeq2 + edgeR)
 rec_de <- recoRdseq.DE(
   rec_vst,
-  designFormula = "~Condition",
-  tool = c("DESeq2", "edgeR")
+  model_design = "~Condition",
+  de_methods = c("DESeq2", "edgeR"),
+  compare_by = "Condition",
+  deseq2_test = "Wald"
 )
 
 head(S4Vectors::metadata(rec_de)$DESeq2_results)
 head(S4Vectors::metadata(rec_de)$edgeR_results)
 
+# Filter DEGs directly from the SummarizedExperiment (no manual metadata access)
+deg_deseq2 <- recoRdseq.filterDEG(
+  rec_de,
+  de_method = "DESeq2",
+  max_adjusted_p_value = 0.05
+)
+head(deg_deseq2)
+
 # Wilcoxon (two-group example): control vs paraquat
 rec_two <- rec_vst[, rec_vst$Condition %in% c("control", "paraquat")]
 rec_two <- recoRdseq.DE(
   rec_two,
-  designFormula = "~Condition",
-  tool = "wilcoxon",
+  model_design = "~Condition",
+  de_methods = "wilcoxon",
   wilcoxon_exclude_percentile = 50
 )
 
@@ -128,14 +163,14 @@ table(S4Vectors::metadata(rec_two)$wilcoxon_results$excluded)
 `recoRdseq.plot()` produces publication-ready plots. By default, it uses the
 `normCounts` assay if present.
 
-```{r}
+```{r visualization}
 plots <- recoRdseq.plot(
   rec_de,
-  plots = c("bar", "pca", "umap", "heatmap", "volcano"),
-  group = "Condition",
-  bar_metric = "identifiedSpacers",
-  de_method = "DESeq2",
-  top_features = 400
+  plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
+  color_by = "Condition",
+  bar_value = "identifiedSpacers",
+  volcano_de_method = "DESeq2",
+  top_variable_features = 400
 )
 
 plots$bar
@@ -143,4 +178,25 @@ plots$pca
 plots$umap
 plots$heatmap
 plots$volcano
+```
+
+## Save DEG lists and plots
+
+```{r save-outputs}
+# Save DEG list (CSV or TXT)
+recoRdseq.saveDEG(deg_deseq2, "DESeq2_DEG_list.csv", file_format = "csv")
+recoRdseq.saveDEG(deg_deseq2, "DESeq2_DEG_list.txt", file_format = "txt")
+
+# Save generated plots to PDF files
+recoRdseq.savePlots(
+  plots,
+  output_dir = "recordseq_plots",
+  filename_prefix = "recordseq"
+)
+```
+
+# Session information {.unnumbered}
+
+```{r sessionInfo, echo=FALSE}
+sessionInfo()
 ```

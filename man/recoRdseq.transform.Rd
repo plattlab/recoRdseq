@@ -4,20 +4,52 @@
 \alias{recoRdseq.transform}
 \title{Normalize and transform Record-seq counts data}
 \usage{
-recoRdseq.transform(data, metaData, transformation = "vst")
+recoRdseq.transform(
+  recordseq_data,
+  sample_metadata = NULL,
+  method = "vst",
+  normalize_by = NULL
+)
 }
 \arguments{
-\item{data}{Input counts matrix as data frame (rows = genes, cols = samples) or a SummarizedExperiment object containing genomeCounts.}
+\item{recordseq_data}{A counts matrix (\code{data.frame} or \code{matrix}; rows =
+features, columns = samples) or a \linkS4class{SummarizedExperiment}
+containing a \code{genomeCounts} assay.}
 
-\item{metaData}{Input metadata matrix as data frame (rows = samples, cols = metadata factors). Ignored when \code{data} is a SummarizedExperiment.}
+\item{sample_metadata}{A \code{data.frame} of sample metadata (rows = samples,
+columns = metadata factors). Required for \code{"rlog"},
+\code{"vst"}, and \code{"sizeFactorNorm"} transformations. Ignored when
+\code{recordseq_data} is a \linkS4class{SummarizedExperiment} (metadata is taken
+from \code{colData}).}
 
-\item{transformation}{Normalization or transformation method. Options include "log2", "rlog", "vst", "sizeFactorNorm", "tmm", "thinCounts", "totalCount", "rtcas1", and "cas2".}
+\item{method}{Normalization/transformation method. One of
+\code{"log2"}, \code{"rlog"}, \code{"vst"} (default),
+\code{"sizeFactorNorm"}, \code{"tmm"}, \code{"thinCounts"},
+\code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}.}
+
+\item{normalize_by}{Group factor to normalize by and to use for KS warning
+comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
+(default), the first metadata column is used when available.}
 }
 \value{
-Transformed counts matrix, or an updated SummarizedExperiment when \code{data} is a SummarizedExperiment.
+If \code{recordseq_data} is a \linkS4class{SummarizedExperiment}, returns
+  the updated object with a \code{normCounts} assay added. Otherwise
+  returns the transformed counts matrix.
 }
 \description{
-This function normalizes and/or transforms counts using the specified method.
-It issues a warning if the KS statistic between any pair of experimental groups
-(defined by the first metadata column) exceeds 0.25 after normalization.
+Normalizes and/or transforms count data using the specified method, storing
+the result in the \code{normCounts} assay of the returned
+\linkS4class{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
+computed across experimental groups (defined by \code{normalize_by}, or the
+first metadata column when \code{normalize_by} is \code{NULL})
+and a warning is issued if any group pair exceeds 0.25.
+}
+\examples{
+\donttest{
+input_dir <- system.file("extdata", package = "recoRdseq")
+rec <- recoRdseq.input(input_dir)
+rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+rec_norm <- recoRdseq.transform(rec_pp, method = "vst", normalize_by = "Condition")
+SummarizedExperiment::assayNames(rec_norm)
+}
 }

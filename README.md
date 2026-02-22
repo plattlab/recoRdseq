@@ -6,7 +6,10 @@ It is built around Bioconductor core classes (`SummarizedExperiment`, `S4Vectors
 - standardized Record-seq input handling
 - robust preprocessing and outlier detection
 - multiple normalization and transformation strategies
-- differential abundance analysis with `DESeq2`, `edgeR`, and a sparse-data-aware Wilcoxon workflow
+- differential abundance analysis with
+  [DESeq2](https://bioconductor.org/packages/DESeq2/),
+  [edgeR](https://bioconductor.org/packages/edgeR/), and a sparse-data-aware
+  Wilcoxon workflow
 - DEG filtering, export, and publication-ready plotting
 
 Package metadata:
@@ -247,6 +250,13 @@ If `normalize_by = NULL`, the first metadata column is used.
 
 After transformation, `recoRdseq.transform()` runs a KS diagnostic by group.
 
+Background (plain language): the Kolmogorov-Smirnov (KS) test compares entire
+distributions, not just means. It computes the maximum vertical distance
+between two empirical cumulative distribution curves. In practice:
+
+- `D` close to `0` means the two group distributions are very similar
+- larger `D` means stronger distribution mismatch
+
 For each pair of groups:
 
 1. summarize each gene within each group using the group median across samples
@@ -305,7 +315,8 @@ Key parameters:
 Behavior notes:
 
 - Wald mode produces coefficient-level contrasts
-- LRT mode performs omnibus testing against `lrt_reduced_model`
+- LRT mode compares two models (a full model and a simpler reduced model) and
+  asks whether the dropped term(s) add meaningful signal for each gene
 - with multi-level factors, the first level is used as reference for reported pairwise contrasts
 - test strategy is explicitly user-controlled through `deseq2_test` (no automatic Wald/LRT switching)
 - character covariates in metadata are converted to factors before model fitting
@@ -316,9 +327,9 @@ Behavior notes:
 - TMM factor estimation uses `TMMwzp` in the current implementation
 - `edger_coefficient` allows explicit coefficient selection
 
-Conceptually, edgeR also uses a negative-binomial GLM with empirical-Bayes
-dispersion/QL moderation; inference is performed by quasi-likelihood F-tests
-for selected coefficients.
+In practical terms, edgeR models count variability and tests whether groups
+show consistent gene-level differences after accounting for library size and
+mean-variance dependence.
 
 ### Wilcoxon strategy (especially for non-comparable distributions)
 

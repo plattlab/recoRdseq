@@ -23,8 +23,7 @@ knitr::opts_chunk$set(
   comment   = "#>",
   fig.width = 7,
   fig.height = 5,
-  message   = FALSE,
-  warning   = FALSE
+  dpi = 300
 )
 ```
 
@@ -168,27 +167,64 @@ table(S4Vectors::metadata(rec_two)$wilcoxon_results$excluded)
 
 ## Visualization
 
-`recoRdseq.plot()` produces publication-ready plots. By default, it uses the
-`normCounts` assay if present.
+The package provides dedicated plotting helpers (`recoRdseq.plotStats()`,
+`recoRdseq.plotFeatures()`, `recoRdseq.plotPCA()`, `recoRdseq.plotUMAP()`,
+and `recoRdseq.plotHeatmap()`). By default, transformed/normalized
+(`normCounts`) data are used when available.
 
 ```{r visualization}
-plots <- recoRdseq.plot(
+example_features <- rownames(SummarizedExperiment::assay(rec_de, "genomeCounts"))[1:4]
+p_stats <- recoRdseq.plotStats(
   rec_de,
-  plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
-  color_by = c("Condition", "uniqueSpacers"),
-  bar_value = c("genomeCounts", "identifiedSpacers"),
-  volcano_de_method = "DESeq2",
+  color_by = "Condition",
+  bar_value = c("genomeCounts", "identifiedSpacers")
+)
+p_features <- recoRdseq.plotFeatures(
+  rec_de,
+  feature_ids = example_features,
+  color_by = "Condition"
+)
+p_pca <- recoRdseq.plotPCA(
+  rec_de,
+  color_by = "Condition",
+  top_variable_features = 400
+)
+p_umap <- recoRdseq.plotUMAP(
+  rec_de,
+  color_by = "Condition",
+  top_variable_features = 400
+)
+p_heatmap <- recoRdseq.plotHeatmap(
+  rec_de,
+  color_by = "Condition",
   top_variable_features = 400,
   heatmap_feature_source = "deg",
   heatmap_de_methods = c("DESeq2", "edgeR"),
   heatmap_combine_methods = "intersect",
-  heatmap_max_adjusted_p_value = 0.05
+  heatmap_max_adjusted_p_value = 0.05,
+  heatmap_n_features = 30
+)
+p_volcano <- recoRdseq.plot(
+  rec_de,
+  plot_types = "volcano",
+  color_by = "Condition",
+  volcano_de_method = "DESeq2"
+)$volcano
+
+plots <- list(
+  bar = p_stats,
+  feature_bar = p_features,
+  pca = p_pca,
+  umap = p_umap,
+  heatmap = p_heatmap,
+  volcano = p_volcano
 )
 
+plots$heatmap
 plots$bar
+plots$feature_bar
 plots$pca
 plots$umap
-plots$heatmap
 plots$volcano
 ```
 

@@ -281,8 +281,34 @@ zscorestandardize <- function(x, method = "mean") {
   if (!is.data.frame(sample_metadata)) {
     sample_metadata <- as.data.frame(sample_metadata)
   }
-  if (!identical(rownames(sample_metadata), colnames(data))) {
-    common <- intersect(rownames(sample_metadata), colnames(data))
+  sample_names <- colnames(data)
+  metadata_names <- rownames(sample_metadata)
+  if (is.null(sample_names)) {
+    sample_names <- character(0)
+  }
+  if (is.null(metadata_names)) {
+    metadata_names <- character(0)
+  }
+
+  if (length(sample_names) == 0 || length(metadata_names) == 0) {
+    rec <- .set_rec_metadata(rec, "outliers", character(0))
+    rec <- .set_rec_metadata(
+      rec,
+      "outlier_group_by",
+      if (is.null(group_by)) character(0) else group_by
+    )
+    rec <- .set_rec_metadata(rec, "outlier_detection", list(
+      method = method,
+      outlier_z_threshold = max_z_score,
+      min_replicates = min_replicates,
+      outlier_side = drop_direction,
+      min_deficit_fraction = min_deficit_fraction
+    ))
+    return(rec)
+  }
+
+  if (!identical(metadata_names, sample_names)) {
+    common <- intersect(metadata_names, sample_names)
     if (length(common) == 0) {
       stop("No overlapping sample names between data and metadata")
     }
@@ -292,6 +318,14 @@ zscorestandardize <- function(x, method = "mean") {
   }
   if (nrow(sample_metadata) == 0) {
     rec <- .set_rec_metadata(rec, "outliers", character(0))
+    rec <- .set_rec_metadata(rec, "outlier_group_by", character(0))
+    rec <- .set_rec_metadata(rec, "outlier_detection", list(
+      method = method,
+      outlier_z_threshold = max_z_score,
+      min_replicates = min_replicates,
+      outlier_side = drop_direction,
+      min_deficit_fraction = min_deficit_fraction
+    ))
     return(rec)
   }
 
@@ -1630,6 +1664,8 @@ recoRdseq.filterDEG <- function(de_input,
 #'   present in \code{deg_list}.
 #' @param de_method DE method used for full-table export:
 #'   \code{"DESeq2"} (default), \code{"edgeR"}, or \code{"wilcoxon"}.
+#'   If \code{"DESeq2"} results are unavailable, the first available method
+#'   in \code{c("edgeR", "wilcoxon")} is used automatically.
 #' @param deg_flag_column Column name used to mark DEG membership in full-table
 #'   exports (default: \code{"isDEG"}).
 #' @return Invisibly returns \code{output_file}.
@@ -1703,9 +1739,23 @@ recoRdseq.saveDEG <- function(deg_list,
   }
 
   if (!is.null(recordseq_data)) {
-    full_results <- .get_de_results(recordseq_data, de_method)
+    selected_method <- de_method
+    full_results <- .get_de_results(recordseq_data, selected_method)
     if (is.null(full_results)) {
-      stop("No ", de_method, " results found in recordseq_data. Run recoRdseq.DE() first.")
+      if (selected_method == "DESeq2") {
+        fallback_methods <- c("edgeR", "wilcoxon")
+        available_fallback <- fallback_methods[vapply(fallback_methods, function(m) {
+          !is.null(.get_de_results(recordseq_data, m))
+        }, logical(1))]
+        if (length(available_fallback) > 0) {
+          selected_method <- available_fallback[1]
+          full_results <- .get_de_results(recordseq_data, selected_method)
+          warning("No DESeq2 results found; using ", selected_method, " results for export.")
+        }
+      }
+      if (is.null(full_results)) {
+        stop("No ", de_method, " results found in recordseq_data. Run recoRdseq.DE() first.")
+      }
     }
     full_df <- as.data.frame(full_results, stringsAsFactors = FALSE)
 
@@ -1723,7 +1773,7 @@ recoRdseq.saveDEG <- function(deg_list,
     }
 
     deg_genes <- if (is.null(deg_list)) {
-      recoRdseq.filterDEG(recordseq_data, de_methods = de_method)
+      recoRdseq.filterDEG(recordseq_data, de_methods = selected_method)
     } else {
       extract_gene_list(deg_list)
     }
@@ -1988,23 +2038,27 @@ recoRdseq.savePlots <- function(plot_objects,
       # Panel: open top/right, single bottom axis line only
       panel.border       = ggplot2::element_blank(),
       axis.line.x        = ggplot2::element_line(color = "#444444", linewidth = 0.45),
-      axis.line.y        = ggplot2::element_blank(),
+      axis.line.y        = ggplot2::element_line(color = "#444444", linewidth = 0.45),
       # Grid — faint horizontal lines only (Highcharts / Economist style)
       panel.grid.major.y = ggplot2::element_line(color = "#EBEBEB", linewidth = 0.35),
       panel.grid.major.x = ggplot2::element_blank(),
       panel.grid.minor   = ggplot2::element_blank(),
-      # No tick marks
-      axis.ticks         = ggplot2::element_blank(),
+      # Keep axis ticks for easier quantitative reading
+      axis.ticks         = ggplot2::element_line(color = "#444444", linewidth = 0.3),
+      axis.ticks.length  = ggplot2::unit(3, "pt"),
       # Axis text
       axis.text.x        = ggplot2::element_text(
-                             angle = 90, hjust = 1, vjust = 0.5,
+                             angle = 0, hjust = 0.5, vjust = 1,
                              color = "#444444", size = ggplot2::rel(0.85)
                            ),
       axis.text.y        = ggplot2::element_text(
                              color = "#444444", size = ggplot2::rel(0.85)
                            ),
-      # Axis titles — bold y-axis, suppress x (sample names are self-explanatory)
-      axis.title.x       = ggplot2::element_blank(),
+      # Axis titles
+      axis.title.x       = ggplot2::element_text(
+                             color = "#222222", size = ggplot2::rel(0.9),
+                             face = "bold", margin = ggplot2::margin(t = 8)
+                           ),
       axis.title.y       = ggplot2::element_text(
                              color = "#222222", size = ggplot2::rel(0.9),
                              face = "bold", margin = ggplot2::margin(r = 8)
@@ -2033,6 +2087,23 @@ recoRdseq.savePlots <- function(plot_objects,
       legend.spacing.x   = ggplot2::unit(0.35, "cm"),
       # Margins
       plot.margin        = ggplot2::margin(12, 16, 10, 10)
+    )
+}
+
+.recordseq_theme_umap <- function(base_size = 11, base_family = "Helvetica") {
+  ggplot2::theme_void(base_size = base_size, base_family = base_family) +
+    ggplot2::theme(
+      legend.position  = "right",
+      legend.title     = ggplot2::element_blank(),
+      legend.key       = ggplot2::element_blank(),
+      legend.background = ggplot2::element_blank(),
+      plot.background  = ggplot2::element_rect(fill = "#FBFBF7", color = NA),
+      panel.background = ggplot2::element_rect(fill = "#FBFBF7", color = NA),
+      strip.background = ggplot2::element_rect(fill = "#EFEFEA", color = NA),
+      strip.text       = ggplot2::element_text(color = "#222222",
+                                               size = ggplot2::rel(0.9),
+                                               face = "bold"),
+      plot.margin      = ggplot2::margin(12, 16, 10, 10)
     )
 }
 
@@ -2071,14 +2142,15 @@ recoRdseq.savePlots <- function(plot_objects,
 #' Visualize Record-seq results
 #'
 #' Generates publication-ready plots for multiple aspects of Record-seq data,
-#' including sample-level bar charts, PCA, UMAP, clustered heatmaps, and
+#' including group-level bar charts (mean per group with individual sample
+#' points), feature-level boxplots, PCA, UMAP, clustered heatmaps, and
 #' volcano plots.
 #'
 #' @param recordseq_data A \linkS4class{SummarizedExperiment} containing assays and
 #'   sample metadata.
 #' @param plot_types Character vector specifying which plot types to generate.
 #'   Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},
-#'   \code{"heatmap"}, and \code{"volcano"}.
+#'   \code{"feature_bar"}, \code{"heatmap"}, and \code{"volcano"}.
 #' @param data_assay Name of the assay to use for ordination and heatmap
 #'   (default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).
 #' @param color_by Name(s) of \code{colData} columns used for color grouping.
@@ -2089,6 +2161,12 @@ recoRdseq.savePlots <- function(plot_objects,
 #'   \code{"genomeCounts"} (library size from the \code{genomeCounts} assay).
 #'   Additional values may be metadata column names. Multiple values are plotted
 #'   as facets.
+#'   Bars show the mean within each \code{color_by} group and points show
+#'   individual samples.
+#' @param feature_ids Feature IDs (for example, gene IDs) to plot when
+#'   \code{plot_types} includes \code{"feature_bar"}. Multiple IDs are faceted.
+#' @param feature_data_assay Assay used for feature-level boxplots
+#'   (default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).
 #' @param volcano_de_method DE method whose results are used for the volcano plot;
 #'   must match a key in \code{S4Vectors::metadata(recordseq_data)} (default:
 #'   \code{"DESeq2"}).
@@ -2110,6 +2188,8 @@ recoRdseq.savePlots <- function(plot_objects,
 #' @param heatmap_top_n Optional top-\code{n} argument passed to
 #'   \code{\link{recoRdseq.filterDEG}} when
 #'   \code{heatmap_feature_source = "deg"}.
+#' @param heatmap_n_features Optional maximum number of heatmap features to
+#'   display after feature selection (default: \code{NULL}, no additional cap).
 #' @param max_adjusted_p_value Adjusted p-value threshold for the volcano plot
 #'   (default: 0.1). Dotted horizontal line and coloring cutoff.
 #' @param min_abs_log2_fold_change Absolute log\eqn{_2} fold-change threshold for the
@@ -2137,6 +2217,8 @@ recoRdseq.plot <- function(recordseq_data,
                            data_assay = NULL,
                            color_by = NULL,
                            bar_value = "genomeCounts",
+                           feature_ids = NULL,
+                           feature_data_assay = NULL,
                            volcano_de_method = "DESeq2",
                            top_variable_features = 500,
                            heatmap_feature_source = c("top_variable", "deg", "custom"),
@@ -2145,6 +2227,7 @@ recoRdseq.plot <- function(recordseq_data,
                            heatmap_combine_methods = c("intersect", "union"),
                            heatmap_max_adjusted_p_value = 0.05,
                            heatmap_top_n = NULL,
+                           heatmap_n_features = NULL,
                            max_adjusted_p_value = 0.1,
                            min_abs_log2_fold_change = 0.5,
                            volcano_top_labels_per_direction = 5L,
@@ -2154,12 +2237,38 @@ recoRdseq.plot <- function(recordseq_data,
   if (!inherits(recordseq_data, "SummarizedExperiment")) {
     stop("recordseq_data must be a SummarizedExperiment")
   }
+  assay_names <- SummarizedExperiment::assayNames(recordseq_data)
   if (is.null(data_assay)) {
-    data_assay <- if ("normCounts" %in% SummarizedExperiment::assayNames(recordseq_data)) {
+    data_assay <- if ("normCounts" %in% assay_names) {
       "normCounts"
     } else {
       "genomeCounts"
     }
+  }
+  if (!is.character(data_assay) ||
+      length(data_assay) != 1 ||
+      is.na(data_assay) ||
+      data_assay == "") {
+    stop("data_assay must be a single non-empty assay name")
+  }
+  if (is.null(feature_data_assay)) {
+    feature_data_assay <- if ("normCounts" %in% assay_names) {
+      "normCounts"
+    } else {
+      "genomeCounts"
+    }
+  }
+  if (!is.character(feature_data_assay) ||
+      length(feature_data_assay) != 1 ||
+      is.na(feature_data_assay) ||
+      feature_data_assay == "") {
+    stop("feature_data_assay must be a single non-empty assay name")
+  }
+  if (!(data_assay %in% assay_names)) {
+    stop("data_assay not found in recordseq_data assays: ", data_assay)
+  }
+  if (!(feature_data_assay %in% assay_names)) {
+    stop("feature_data_assay not found in recordseq_data assays: ", feature_data_assay)
   }
 
   data <- SummarizedExperiment::assay(recordseq_data, data_assay)
@@ -2206,6 +2315,15 @@ recoRdseq.plot <- function(recordseq_data,
       stop("heatmap_top_n must be a single positive integer when provided")
     }
     heatmap_top_n <- as.integer(heatmap_top_n)
+  }
+  if (!is.null(heatmap_n_features)) {
+    if (!is.numeric(heatmap_n_features) ||
+        length(heatmap_n_features) != 1 ||
+        is.na(heatmap_n_features) ||
+        heatmap_n_features < 1) {
+      stop("heatmap_n_features must be a single positive integer when provided")
+    }
+    heatmap_n_features <- as.integer(heatmap_n_features)
   }
   if (!is.numeric(min_abs_log2_fold_change) ||
       length(min_abs_log2_fold_change) != 1 ||
@@ -2327,7 +2445,7 @@ recoRdseq.plot <- function(recordseq_data,
     bar_parts <- lapply(bar_metrics, function(metric) {
       if (metric == "genomeCounts") {
         y <- colSums(raw_counts)
-        y_label <- "Library size (genomeCounts)"
+        y_label <- "genomeCounts"
       } else if (metric %in% colnames(sample_metadata)) {
         y <- sample_metadata[[metric]]
         y_label <- metric
@@ -2351,16 +2469,33 @@ recoRdseq.plot <- function(recordseq_data,
     bar_df <- do.call(rbind, bar_parts)
     bar_df$metric <- factor(bar_df$metric, levels = bar_metrics)
     bar_df <- expand_by_color(bar_df)
+    x_label <- if (length(color_columns) == 1) color_columns[1] else "Group"
     y_label <- if (length(bar_metrics) == 1) {
       unique(as.character(bar_df$metric_label))[1]
     } else {
       "Value"
     }
 
-    p_bar <- ggplot2::ggplot(bar_df, ggplot2::aes(x = sample, y = value, fill = group)) +
-      ggplot2::geom_col(width = 0.72, color = NA) +
+    p_bar <- ggplot2::ggplot(bar_df, ggplot2::aes(x = group, y = value, fill = group)) +
+      ggplot2::stat_summary(fun = mean, geom = "bar", width = 0.72, color = NA) +
+      ggplot2::stat_summary(
+        fun.data = ggplot2::mean_se,
+        geom = "errorbar",
+        width = 0.18,
+        linewidth = 0.3,
+        color = "#1A1A1A"
+      ) +
+      ggplot2::geom_point(
+        position = ggplot2::position_jitter(width = 0.14, height = 0),
+        shape = 21,
+        size = 2.1,
+        stroke = 0.25,
+        color = "#1A1A1A",
+        alpha = 0.9,
+        show.legend = FALSE
+      ) +
       ggplot2::scale_fill_manual(values = group_colors, drop = FALSE) +
-      ggplot2::labs(x = NULL, y = y_label) +
+      ggplot2::labs(x = x_label, y = y_label) +
       .recordseq_theme_bar()
     if (length(bar_metrics) > 1 && length(color_columns) > 1) {
       p_bar <- p_bar + ggplot2::facet_grid(metric ~ facet, scales = "free_y")
@@ -2370,6 +2505,80 @@ recoRdseq.plot <- function(recordseq_data,
       p_bar <- p_bar + ggplot2::facet_wrap(~facet)
     }
     out$bar <- p_bar
+  }
+
+  if ("feature_bar" %in% plot_types) {
+    if (is.null(feature_ids) || length(feature_ids) == 0) {
+      stop("feature_ids must be provided when plot_types includes 'feature_bar'")
+    }
+    feature_ids <- unique(as.character(feature_ids))
+    feature_ids <- feature_ids[!is.na(feature_ids) & nzchar(feature_ids)]
+    if (length(feature_ids) == 0) {
+      stop("feature_ids must include at least one non-empty feature ID")
+    }
+
+    feature_data <- SummarizedExperiment::assay(recordseq_data, feature_data_assay)
+    feature_data <- .coerce_numeric_matrix(feature_data, context = feature_data_assay)
+    if (!identical(colnames(feature_data), rownames(sample_metadata))) {
+      common <- intersect(colnames(feature_data), rownames(sample_metadata))
+      if (length(common) == 0) {
+        stop("No overlapping sample names between feature_data_assay and metadata")
+      }
+      feature_data <- feature_data[, common, drop = FALSE]
+    }
+
+    missing_features <- setdiff(feature_ids, rownames(feature_data))
+    if (length(missing_features) > 0) {
+      warning(length(missing_features), " requested feature(s) not found in ",
+              feature_data_assay, "; ignoring.")
+    }
+    feature_ids <- feature_ids[feature_ids %in% rownames(feature_data)]
+    if (length(feature_ids) == 0) {
+      stop("No requested feature_ids found in assay: ", feature_data_assay)
+    }
+
+    feature_parts <- lapply(feature_ids, function(fid) {
+      data.frame(
+        sample = colnames(feature_data),
+        value = as.numeric(feature_data[fid, ]),
+        feature = fid,
+        stringsAsFactors = FALSE
+      )
+    })
+    feature_df <- do.call(rbind, feature_parts)
+    feature_df$feature <- factor(feature_df$feature, levels = feature_ids)
+    feature_df <- expand_by_color(feature_df)
+
+    x_label <- if (length(color_columns) == 1) color_columns[1] else "Group"
+    p_feature <- ggplot2::ggplot(feature_df, ggplot2::aes(x = group, y = value, fill = group)) +
+      ggplot2::geom_boxplot(
+        width = 0.68,
+        outlier.shape = NA,
+        linewidth = 0.3,
+        color = "#1A1A1A",
+        alpha = 0.9
+      ) +
+      ggplot2::geom_point(
+        position = ggplot2::position_jitter(width = 0.14, height = 0),
+        shape = 21,
+        size = 2.1,
+        stroke = 0.25,
+        color = "#1A1A1A",
+        alpha = 0.9,
+        show.legend = FALSE
+      ) +
+      ggplot2::scale_fill_manual(values = group_colors, drop = FALSE) +
+      ggplot2::labs(x = x_label, y = feature_data_assay) +
+      .recordseq_theme_bar()
+
+    if (length(feature_ids) > 1 && length(color_columns) > 1) {
+      p_feature <- p_feature + ggplot2::facet_grid(feature ~ facet, scales = "free_y")
+    } else if (length(feature_ids) > 1) {
+      p_feature <- p_feature + ggplot2::facet_wrap(~feature, scales = "free_y")
+    } else if (length(color_columns) > 1) {
+      p_feature <- p_feature + ggplot2::facet_wrap(~facet)
+    }
+    out$feature_bar <- p_feature
   }
 
   if ("pca" %in% plot_types) {
@@ -2428,6 +2637,23 @@ recoRdseq.plot <- function(recordseq_data,
         stringsAsFactors = FALSE
       )
       df <- expand_by_color(df)
+      x_range <- range(df$UMAP1, na.rm = TRUE)
+      y_range <- range(df$UMAP2, na.rm = TRUE)
+      x_span <- diff(x_range)
+      y_span <- diff(y_range)
+      if (!is.finite(x_span) || x_span == 0) {
+        x_span <- 1
+      }
+      if (!is.finite(y_span) || y_span == 0) {
+        y_span <- 1
+      }
+      # Place axis arrows at the bottom-left corner, strictly below/left of all points.
+      origin_x <- x_range[1] - 0.08 * x_span
+      origin_y <- y_range[1] - 0.08 * y_span
+      arrow_x_end <- origin_x + 0.2 * x_span
+      arrow_y_end <- origin_y + 0.2 * y_span
+      x_upper <- x_range[2] + 0.04 * x_span
+      y_upper <- y_range[2] + 0.04 * y_span
       p_umap <- ggplot2::ggplot(df, ggplot2::aes(x = UMAP1, y = UMAP2)) +
         ggplot2::geom_point(
           ggplot2::aes(fill = group),
@@ -2438,8 +2664,47 @@ recoRdseq.plot <- function(recordseq_data,
           alpha = 0.95
         ) +
         ggplot2::scale_fill_manual(values = group_colors, drop = FALSE) +
-        ggplot2::labs(x = "UMAP1", y = "UMAP2") +
-        .recordseq_theme_scatter()
+        ggplot2::annotate(
+          "segment",
+          x = origin_x, xend = arrow_x_end, y = origin_y, yend = origin_y,
+          linewidth = 0.4,
+          color = "#333333",
+          arrow = grid::arrow(length = grid::unit(0.16, "cm"), type = "closed")
+        ) +
+        ggplot2::annotate(
+          "segment",
+          x = origin_x, xend = origin_x, y = origin_y, yend = arrow_y_end,
+          linewidth = 0.4,
+          color = "#333333",
+          arrow = grid::arrow(length = grid::unit(0.16, "cm"), type = "closed")
+        ) +
+        ggplot2::annotate(
+          "text",
+          x = (origin_x + arrow_x_end) / 2,
+          y = origin_y - 0.03 * y_span,
+          label = "UMAP1",
+          size = 3.2,
+          color = "#333333"
+        ) +
+        ggplot2::annotate(
+          "text",
+          x = origin_x - 0.04 * x_span,
+          y = (origin_y + arrow_y_end) / 2,
+          label = "UMAP2",
+          angle = 90,
+          size = 3.2,
+          color = "#333333"
+        ) +
+        ggplot2::scale_x_continuous(
+          limits = c(origin_x - 0.08 * x_span, x_upper),
+          expand = ggplot2::expansion(mult = 0)
+        ) +
+        ggplot2::scale_y_continuous(
+          limits = c(origin_y - 0.08 * y_span, y_upper),
+          expand = ggplot2::expansion(mult = 0)
+        ) +
+        ggplot2::coord_cartesian(clip = "off") +
+        .recordseq_theme_umap()
       if (length(color_columns) > 1) {
         p_umap <- p_umap + ggplot2::facet_wrap(~facet)
       }
@@ -2476,6 +2741,9 @@ recoRdseq.plot <- function(recordseq_data,
 
     heat_features <- unique(as.character(heat_features))
     heat_features <- heat_features[heat_features %in% rownames(data)]
+    if (!is.null(heatmap_n_features) && length(heat_features) > heatmap_n_features) {
+      heat_features <- heat_features[seq_len(heatmap_n_features)]
+    }
     if (length(heat_features) == 0) {
       warning("No features available for heatmap after applying heatmap_feature_source")
     } else {
@@ -2506,7 +2774,8 @@ recoRdseq.plot <- function(recordseq_data,
         show_colnames = FALSE,
         treeheight_row = 8,
         cluster_rows = nrow(heat_input) > 1,
-        cluster_cols = ncol(heat_input) > 1
+        cluster_cols = ncol(heat_input) > 1,
+        silent = TRUE
       )
 
       ph <- tryCatch({
@@ -2537,7 +2806,10 @@ recoRdseq.plot <- function(recordseq_data,
       warning("No DE results found for method: ", volcano_de_method)
     } else {
       res_df <- as.data.frame(res)
-      lfc_candidates <- grep("^log2FoldChange(\\.|$)", colnames(res_df), value = TRUE)
+      lfc_candidates <- grep("^log2FoldChange\\.", colnames(res_df), value = TRUE)
+      if (length(lfc_candidates) == 0L && "log2FoldChange" %in% colnames(res_df)) {
+        lfc_candidates <- "log2FoldChange"
+      }
       if (length(lfc_candidates) == 0L) {
         stop("No log2FoldChange column found in DE results")
       }
@@ -2570,12 +2842,12 @@ recoRdseq.plot <- function(recordseq_data,
 
       volcano_parts <- list()
       for (lfc_col in lfc_candidates) {
-        suffix <- sub("^log2FoldChange\\.?","", lfc_col)
+        suffix <- if (lfc_col == "log2FoldChange") "" else sub("^log2FoldChange\\.", "", lfc_col)
         p_col <- select_p_col(colnames(res_df), suffix)
         if (is.na(p_col)) {
           next
         }
-        comparison_name <- if (nzchar(suffix)) suffix else "overall"
+        comparison_name <- if (nzchar(suffix)) suffix else "comparison_1"
         volcano_parts[[length(volcano_parts) + 1]] <- data.frame(
           gene = gene_ids,
           log2FoldChange = res_df[[lfc_col]],
@@ -2777,4 +3049,155 @@ recoRdseq.plot <- function(recordseq_data,
   }
 
   out
+}
+
+#' Plot Group-Level Summary Statistics
+#'
+#' Creates a summary bar plot (mean with SE bars) for selected sample-level
+#' statistics, with individual sample points overlaid.
+#'
+#' @inheritParams recoRdseq.plot
+#' @return A \code{ggplot2} object.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' recoRdseq.plotStats(rec_pp, color_by = "Condition")
+#' @export
+recoRdseq.plotStats <- function(recordseq_data,
+                                color_by = NULL,
+                                bar_value = "genomeCounts",
+                                group_color_map = NULL) {
+  recoRdseq.plot(
+    recordseq_data = recordseq_data,
+    plot_types = "bar",
+    color_by = color_by,
+    bar_value = bar_value,
+    group_color_map = group_color_map
+  )$bar
+}
+
+#' Plot Feature-Level Distributions
+#'
+#' Creates feature-level boxplots by group for selected features, with
+#' individual sample points overlaid.
+#'
+#' @inheritParams recoRdseq.plot
+#' @return A \code{ggplot2} object.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' genes <- rownames(SummarizedExperiment::assay(rec_pp, "genomeCounts"))[1:3]
+#' recoRdseq.plotFeatures(rec_pp, feature_ids = genes, color_by = "Condition")
+#' @export
+recoRdseq.plotFeatures <- function(recordseq_data,
+                                   feature_ids,
+                                   feature_data_assay = NULL,
+                                   color_by = NULL,
+                                   group_color_map = NULL) {
+  recoRdseq.plot(
+    recordseq_data = recordseq_data,
+    plot_types = "feature_bar",
+    color_by = color_by,
+    feature_ids = feature_ids,
+    feature_data_assay = feature_data_assay,
+    group_color_map = group_color_map
+  )$feature_bar
+}
+
+#' Plot PCA
+#'
+#' Creates a PCA plot using selected assay data.
+#'
+#' @inheritParams recoRdseq.plot
+#' @return A \code{ggplot2} object.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' recoRdseq.plotPCA(rec_pp, color_by = "Condition")
+#' @export
+recoRdseq.plotPCA <- function(recordseq_data,
+                              data_assay = NULL,
+                              color_by = NULL,
+                              top_variable_features = 500,
+                              group_color_map = NULL) {
+  recoRdseq.plot(
+    recordseq_data = recordseq_data,
+    plot_types = "pca",
+    data_assay = data_assay,
+    color_by = color_by,
+    top_variable_features = top_variable_features,
+    group_color_map = group_color_map
+  )$pca
+}
+
+#' Plot UMAP
+#'
+#' Creates a UMAP plot using selected assay data.
+#'
+#' @inheritParams recoRdseq.plot
+#' @return A \code{ggplot2} object.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' recoRdseq.plotUMAP(rec_pp, color_by = "Condition")
+#' @export
+recoRdseq.plotUMAP <- function(recordseq_data,
+                               data_assay = NULL,
+                               color_by = NULL,
+                               top_variable_features = 500,
+                               group_color_map = NULL) {
+  recoRdseq.plot(
+    recordseq_data = recordseq_data,
+    plot_types = "umap",
+    data_assay = data_assay,
+    color_by = color_by,
+    top_variable_features = top_variable_features,
+    group_color_map = group_color_map
+  )$umap
+}
+
+#' Plot Heatmap
+#'
+#' Creates a clustered heatmap using selected assay data and feature-selection
+#' strategy.
+#'
+#' @inheritParams recoRdseq.plot
+#' @return A \code{pheatmap} object.
+#' @examples
+#' input_dir <- system.file("extdata", package = "recoRdseq")
+#' rec <- recoRdseq.input(input_dir)
+#' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+#' recoRdseq.plotHeatmap(rec_pp, color_by = "Condition")
+#' @export
+recoRdseq.plotHeatmap <- function(recordseq_data,
+                                  data_assay = NULL,
+                                  color_by = NULL,
+                                  top_variable_features = 500,
+                                  heatmap_feature_source = c("top_variable", "deg", "custom"),
+                                  heatmap_custom_features = NULL,
+                                  heatmap_de_methods = NULL,
+                                  heatmap_combine_methods = c("intersect", "union"),
+                                  heatmap_max_adjusted_p_value = 0.05,
+                                  heatmap_top_n = NULL,
+                                  heatmap_n_features = NULL,
+                                  group_color_map = NULL) {
+  recoRdseq.plot(
+    recordseq_data = recordseq_data,
+    plot_types = "heatmap",
+    data_assay = data_assay,
+    color_by = color_by,
+    top_variable_features = top_variable_features,
+    heatmap_feature_source = heatmap_feature_source,
+    heatmap_custom_features = heatmap_custom_features,
+    heatmap_de_methods = heatmap_de_methods,
+    heatmap_combine_methods = heatmap_combine_methods,
+    heatmap_max_adjusted_p_value = heatmap_max_adjusted_p_value,
+    heatmap_top_n = heatmap_top_n,
+    heatmap_n_features = heatmap_n_features,
+    group_color_map = group_color_map
+  )$heatmap
 }

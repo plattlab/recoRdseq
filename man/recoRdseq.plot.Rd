@@ -10,6 +10,8 @@ recoRdseq.plot(
   data_assay = NULL,
   color_by = NULL,
   bar_value = "genomeCounts",
+  feature_ids = NULL,
+  feature_data_assay = NULL,
   volcano_de_method = "DESeq2",
   top_variable_features = 500,
   heatmap_feature_source = c("top_variable", "deg", "custom"),
@@ -18,6 +20,7 @@ recoRdseq.plot(
   heatmap_combine_methods = c("intersect", "union"),
   heatmap_max_adjusted_p_value = 0.05,
   heatmap_top_n = NULL,
+  heatmap_n_features = NULL,
   max_adjusted_p_value = 0.1,
   min_abs_log2_fold_change = 0.5,
   volcano_top_labels_per_direction = 5L,
@@ -30,7 +33,7 @@ sample metadata.}
 
 \item{plot_types}{Character vector specifying which plot types to generate.
 Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},
-\code{"heatmap"}, and \code{"volcano"}.}
+\code{"feature_bar"}, \code{"heatmap"}, and \code{"volcano"}.}
 
 \item{data_assay}{Name of the assay to use for ordination and heatmap
 (default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).}
@@ -43,7 +46,15 @@ column.}
 \item{bar_value}{Value(s) to plot on the bar chart y-axis. The default is
 \code{"genomeCounts"} (library size from the \code{genomeCounts} assay).
 Additional values may be metadata column names. Multiple values are plotted
-as facets.}
+as facets.
+Bars show the mean within each \code{color_by} group and points show
+individual samples.}
+
+\item{feature_ids}{Feature IDs (for example, gene IDs) to plot when
+\code{plot_types} includes \code{"feature_bar"}. Multiple IDs are faceted.}
+
+\item{feature_data_assay}{Assay used for feature-level boxplots
+(default: \code{"normCounts"} if present, otherwise \code{"genomeCounts"}).}
 
 \item{volcano_de_method}{DE method whose results are used for the volcano plot;
 must match a key in \code{S4Vectors::metadata(recordseq_data)} (default:
@@ -74,6 +85,9 @@ and heatmaps when \code{heatmap_feature_source = "top_variable"}
 \code{\link{recoRdseq.filterDEG}} when
 \code{heatmap_feature_source = "deg"}.}
 
+\item{heatmap_n_features}{Optional maximum number of heatmap features to
+display after feature selection (default: \code{NULL}, no additional cap).}
+
 \item{max_adjusted_p_value}{Adjusted p-value threshold for the volcano plot
 (default: 0.1). Dotted horizontal line and coloring cutoff.}
 
@@ -96,7 +110,8 @@ A named list of plot objects (\code{ggplot2} or \code{pheatmap}).
 }
 \description{
 Generates publication-ready plots for multiple aspects of Record-seq data,
-including sample-level bar charts, PCA, UMAP, clustered heatmaps, and
+including group-level bar charts (mean per group with individual sample
+points), feature-level boxplots, PCA, UMAP, clustered heatmaps, and
 volcano plots.
 }
 \examples{

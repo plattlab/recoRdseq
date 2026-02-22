@@ -43,8 +43,8 @@ test_that("zscorestandardize median method works", {
   x <- c(1, 2, 3, 4, 100)          # outlier present
   z_mean   <- zscorestandardize(x, method = "mean")
   z_median <- zscorestandardize(x, method = "median")
-  # MAD-based is more robust: outlier z-score should be higher under mean method
-  expect_gt(abs(z_mean[5]), abs(z_median[5]))
+  # MAD is less influenced by the outlier, so median-based z-scores are larger.
+  expect_gt(abs(z_median[5]), abs(z_mean[5]))
 })
 
 test_that("zscorestandardize handles constant vectors", {
@@ -462,6 +462,28 @@ test_that("recoRdseq.saveDEG marks a provided custom DEG list on the full DE tab
   expect_equal(saved$is_custom_deg[saved$geneID == "geneC"], FALSE)
 })
 
+test_that("recoRdseq.saveDEG falls back to first available method when DESeq2 is missing", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$edgeR_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    logFC = c(1.2, -0.8, 0.4),
+    padj = c(0.01, 0.2, 0.03),
+    stringsAsFactors = FALSE
+  )
+
+  out_file <- tempfile(fileext = ".csv")
+  expect_warning(
+    recoRdseq.saveDEG(rec, out_file, file_format = "csv"),
+    "No DESeq2 results found; using edgeR results"
+  )
+
+  saved <- utils::read.csv(out_file, check.names = FALSE, stringsAsFactors = FALSE)
+  expect_true(all(c("geneID", "isDEG") %in% colnames(saved)))
+  expect_equal(saved$isDEG[saved$geneID == "geneA"], TRUE)
+  expect_equal(saved$isDEG[saved$geneID == "geneB"], FALSE)
+  expect_equal(saved$isDEG[saved$geneID == "geneC"], TRUE)
+})
+
 test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
   p <- ggplot2::ggplot(
     data.frame(x = 1:3, y = c(2, 1, 3)),
@@ -489,11 +511,84 @@ test_that("recoRdseq.plot returns a list with requested plot types", {
   expect_named(plots, c("bar", "pca"))
 })
 
-test_that("recoRdseq.plot bar is a ggplot object", {
+test_that("recoRdseq.plot bar shows group means with sample-level dots", {
   rec    <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = "Condition")
   expect_s3_class(plots$bar, "gg")
+  expect_equal(plots$bar$labels$x, "Condition")
+  expect_equal(plots$bar$labels$y, "genomeCounts")
+
+  layer_stats <- vapply(plots$bar$layers, function(layer) class(layer$stat)[1], character(1))
+  layer_geoms <- vapply(plots$bar$layers, function(layer) class(layer$geom)[1], character(1))
+  expect_true("StatSummary" %in% layer_stats)
+  expect_true("GeomErrorbar" %in% layer_geoms)
+  expect_true("GeomPoint" %in% layer_geoms)
+  expect_s3_class(plots$bar$theme$axis.ticks, "element_line")
+})
+
+test_that("recoRdseq.plot feature_bar supports multiple features and assay choice", {
+  rec <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  assay(rec_pp, "normCounts") <- log2(assay(rec_pp, "genomeCounts") + 1)
+  feature_ids <- rownames(assay(rec_pp, "genomeCounts"))[1:3]
+
+  plots_default <- recoRdseq.plot(
+    rec_pp,
+    plot_types = "feature_bar",
+    color_by = "Condition",
+    feature_ids = feature_ids
+  )
+  expect_s3_class(plots_default$feature_bar, "gg")
+  expect_equal(plots_default$feature_bar$labels$y, "normCounts")
+  expect_true(inherits(plots_default$feature_bar$facet, "FacetWrap"))
+  geom_classes <- vapply(
+    plots_default$feature_bar$layers,
+    function(layer) class(layer$geom)[1],
+    character(1)
+  )
+  expect_true("GeomBoxplot" %in% geom_classes)
+  expect_true("GeomPoint" %in% geom_classes)
+  expect_setequal(unique(as.character(plots_default$feature_bar$data$feature)), feature_ids)
+
+  plots_raw <- recoRdseq.plot(
+    rec_pp,
+    plot_types = "feature_bar",
+    color_by = "Condition",
+    feature_ids = feature_ids[1],
+    feature_data_assay = "genomeCounts"
+  )
+  expect_s3_class(plots_raw$feature_bar, "gg")
+  expect_equal(plots_raw$feature_bar$labels$y, "genomeCounts")
+})
+
+test_that("split plot functions return expected object classes", {
+  rec <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  assay(rec_pp, "normCounts") <- log2(assay(rec_pp, "genomeCounts") + 1)
+  feature_ids <- rownames(assay(rec_pp, "genomeCounts"))[1:2]
+
+  p_stats <- recoRdseq.plotStats(rec_pp, color_by = "Condition")
+  expect_s3_class(p_stats, "gg")
+
+  p_features <- recoRdseq.plotFeatures(
+    rec_pp,
+    feature_ids = feature_ids,
+    color_by = "Condition"
+  )
+  expect_s3_class(p_features, "gg")
+  feature_geom_classes <- vapply(p_features$layers, function(layer) class(layer$geom)[1], character(1))
+  expect_true("GeomBoxplot" %in% feature_geom_classes)
+
+  p_pca <- recoRdseq.plotPCA(rec_pp, color_by = "Condition")
+  expect_s3_class(p_pca, "gg")
+
+  p_umap <- recoRdseq.plotUMAP(rec_pp, color_by = "Condition")
+  expect_s3_class(p_umap, "gg")
+
+  skip_if_not_installed("pheatmap")
+  p_heatmap <- recoRdseq.plotHeatmap(rec_pp, color_by = "Condition", top_variable_features = 20)
+  expect_true(inherits(p_heatmap, "pheatmap"))
 })
 
 test_that("recoRdseq.plot supports faceting by multiple color_by and bar_value columns", {
@@ -527,6 +622,18 @@ test_that("recoRdseq.plot heatmap supports DEG and custom feature sources", {
     heatmap_custom_features = custom_features
   )
   expect_true(inherits(p_custom$heatmap, "pheatmap"))
+  expect_true(length(p_custom$heatmap$tree_row$order) >= 1)
+
+  p_custom_limited <- recoRdseq.plot(
+    rec,
+    plot_types = "heatmap",
+    color_by = "condition",
+    heatmap_feature_source = "custom",
+    heatmap_custom_features = custom_features,
+    heatmap_n_features = 5
+  )
+  expect_true(inherits(p_custom_limited$heatmap, "pheatmap"))
+  expect_equal(length(p_custom_limited$heatmap$tree_row$order), 5)
 
   p_deg <- recoRdseq.plot(
     rec,
@@ -561,8 +668,22 @@ test_that("recoRdseq.plot volcano shows all available comparisons", {
   expect_true("comparison" %in% colnames(plots$volcano$data))
   expect_setequal(
     unique(as.character(plots$volcano$data$comparison)),
-    c("overall", "drug_vs_control")
+    c("drug_vs_control")
   )
+})
+
+test_that("recoRdseq.plot umap uses Seurat-style axis arrows", {
+  skip_if_not_installed("umap")
+  rec <- recoRdseq.input(input_dir)
+  rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  plots <- recoRdseq.plot(rec_pp, plot_types = "umap", color_by = "Condition")
+
+  expect_s3_class(plots$umap, "gg")
+  geom_classes <- vapply(plots$umap$layers, function(layer) class(layer$geom)[1], character(1))
+  expect_gte(sum(geom_classes == "GeomSegment"), 2)
+  expect_gte(sum(geom_classes == "GeomText"), 2)
+  expect_null(plots$umap$labels$x)
+  expect_null(plots$umap$labels$y)
 })
 
 test_that("recoRdseq.plot stops on non-SE input", {

@@ -33,7 +33,9 @@ full DE table (from \code{de_method}) plus a DEG flag column marking genes
 present in \code{deg_list}.}
 
 \item{de_method}{DE method used for full-table export:
-\code{"DESeq2"} (default), \code{"edgeR"}, or \code{"wilcoxon"}.}
+\code{"DESeq2"} (default), \code{"edgeR"}, or \code{"wilcoxon"}.
+If \code{"DESeq2"} results are unavailable, the first available method
+in \code{c("edgeR", "wilcoxon")} is used automatically.}
 
 \item{deg_flag_column}{Column name used to mark DEG membership in full-table
 exports (default: \code{"isDEG"}).}

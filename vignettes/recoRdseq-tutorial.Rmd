@@ -1,11 +1,11 @@
 ---
-title: "recoRdseq: Record-seq Secondary Analysis Tutorial"
+title: "recoRdseq: Secondary Analysis Tutorial"
 author:
   - name: Tanmay Tanna
     affiliation: ETH Zürich
     email: ttanna@ethz.ch
-date: "`r doc_date()`"
-package: "`r pkg_ver('recoRdseq')`"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
+package: "recoRdseq"
 output:
   BiocStyle::html_document:
     toc: true
@@ -19,239 +19,368 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
-  collapse  = TRUE,
-  comment   = "#>",
-  fig.width = 7,
-  fig.height = 5,
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7.2,
+  fig.height = 5.2,
   dpi = 300
 )
 ```
 
-This vignette demonstrates a typical `recoRdseq` workflow using an example
-Record-seq dataset bundled with the package.
+This tutorial shows a simple end-to-end `recoRdseq` workflow on the bundled
+example data.
 
-## Input Files
+## 1. Load Data
 
-The example dataset mirrors the standard outputs of the Record-seq primary
-analysis pipeline:
-
-- A featureCounts-style genome count matrix (`genomeCounts.txt`)
-- A user-provided metadata table (`metaData.txt`)
-- A per-sample summary table (`summaryStats.txt`)
-
-```{r}
+```{r libraries, warning=FALSE, message=FALSE}
 library(recoRdseq)
 library(SummarizedExperiment)
-
-counts_file <- system.file("extdata", "genomeCounts.txt", package = "recoRdseq")
-meta_file <- system.file("extdata", "metaData.txt", package = "recoRdseq")
-summary_file <- system.file("extdata", "summaryStats.txt", package = "recoRdseq")
-
-counts_file
-meta_file
-summary_file
+library(S4Vectors)
+library(matrixStats)
+library(ggplot2)
 ```
 
-## Import
-
-Use `recoRdseq.input()` to import files into a `SummarizedExperiment`.
-
-```{r}
+```{r input}
 input_dir <- system.file("extdata", package = "recoRdseq")
-rec <- recoRdseq.input(input_dir)
+local_input_dir <- normalizePath(file.path("inst", "extdata"), winslash = "/", mustWork = FALSE)
+if (dir.exists(local_input_dir)) {
+  input_dir <- local_input_dir
+}
 
-rec
-assayNames(rec)
-head(colData(rec))
-head(rowData(rec))
+rec <- recoRdseq.input(input_dir)
+meta <- as.data.frame(colData(rec))
+group_col <- colnames(meta)[1]
+
+colour_code <- list(
+  Diet = c(Chow = "#538bce", Fat = "#ed915c", Starch = "#42bb7f")
+)
+group_color_map <- if (group_col %in% names(colour_code)) colour_code[[group_col]] else NULL
+
+cat("Grouping column:", group_col, "\n")
+cat("Dimensions:", nrow(rec), "features x", ncol(rec), "samples\n")
+print(table(meta[[group_col]]))
 ```
 
-## Preprocess (Filtering + Outlier Detection)
+## 2. Preprocess
 
-`recoRdseq.preprocess()` filters genes and samples based on minimum counts and
-detects outliers using the package's z-score based method. Replicate groups can
-be supplied explicitly with `group_by`.
-
-```{r}
+```{r preprocess}
 rec_pp <- recoRdseq.preprocess(
   rec,
-  min_sample_counts = 5000,
-  remove_low_count_feature_percent = NULL,
+  min_sample_counts = 10000,
+  group_by = group_col,
   outlier_z_threshold = 3,
-  group_by = "Condition",
+  outlier_z_method = "median",
   outlier_side = "low",
   outlier_min_deficit_fraction = 0.25
 )
 
-rec_pp
-S4Vectors::metadata(rec_pp)$outliers
+cat("After preprocessing:", nrow(rec_pp), "features x", ncol(rec_pp), "samples\n")
+cat("Outliers removed:", paste(metadata(rec_pp)$outliers, collapse = ", "), "\n")
 ```
 
-## Normalize / Transform
+## 3. Compare normalization strategies
 
-`recoRdseq.transform()` stores the transformed matrix in a `normCounts` assay.
-It also computes a Kolmogorov-Smirnov (KS) statistic across experimental groups
-(defined by the first metadata column) and warns if any pair exceeds 0.25.
+We use different normalization strategies and then compare group-level gene
+distributions.
 
-```{r}
-rec_vst <- recoRdseq.transform(rec_pp, method = "vst")
-assayNames(rec_vst)
+(`rlog`)
+
+```{r normalize-and-density-rlog}
+rec_norm <- recoRdseq.transform(
+  rec_pp,
+  method = "rlog",
+  normalize_by = group_col
+)
+
+norm_counts <- as.matrix(assay(rec_norm, "normCounts"))
+group_values <- as.character(colData(rec_norm)[[group_col]])
+group_levels <- unique(group_values)
+
+density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+for (grp in group_levels) {
+  grp_idx <- which(group_values == grp)
+  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+  density_df <- rbind(
+    density_df,
+    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
+  )
+}
+density_df$group <- factor(density_df$group, levels = group_levels)
+
+p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+  geom_density(alpha = 0.15, linewidth = 0.8) +
+  labs(
+    x = "Median normalized count per gene",
+    y = "Density",
+    color = group_col,
+    fill = group_col,
+    title = "Post-normalization gene median distributions"
+  ) +
+  theme_bw(base_size = 11)
+
+if (!is.null(group_color_map)) {
+  p_density <- p_density +
+    scale_color_manual(values = group_color_map, drop = FALSE) +
+    scale_fill_manual(values = group_color_map, drop = FALSE)
+}
+
+p_density
 ```
 
-Use `normalize_by` to set the group factor used for DESeq2-based normalization
-design (`vst`/`rlog`/`sizeFactorNorm`) and for KS warning comparisons:
 
-```{r}
-rec_vst <- recoRdseq.transform(
+(`vst`)
+
+```{r normalize-and-density-vst}
+rec_norm_vst <- recoRdseq.transform(
   rec_pp,
   method = "vst",
-  normalize_by = "Condition"
+  normalize_by = group_col
 )
+
+norm_counts <- as.matrix(assay(rec_norm_vst , "normCounts"))
+group_values <- as.character(colData(rec_norm_vst)[[group_col]])
+group_levels <- unique(group_values)
+
+density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+for (grp in group_levels) {
+  grp_idx <- which(group_values == grp)
+  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+  density_df <- rbind(
+    density_df,
+    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
+  )
+}
+density_df$group <- factor(density_df$group, levels = group_levels)
+
+p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+  geom_density(alpha = 0.15, linewidth = 0.8) +
+  labs(
+    x = "Median normalized count per gene",
+    y = "Density",
+    color = group_col,
+    fill = group_col,
+    title = "Post-normalization gene median distributions"
+  ) +
+  theme_bw(base_size = 11)
+
+if (!is.null(group_color_map)) {
+  p_density <- p_density +
+    scale_color_manual(values = group_color_map, drop = FALSE) +
+    scale_fill_manual(values = group_color_map, drop = FALSE)
+}
+
+p_density
 ```
 
-Other supported normalization methods:
 
-```{r}
-rec_total <- recoRdseq.transform(rec_pp, method = "totalCount")
-rec_tmm <- recoRdseq.transform(rec_pp, method = "tmm")
-rec_sf <- recoRdseq.transform(rec_pp, method = "sizeFactorNorm")
+(`tmm`)
+
+```{r normalize-and-density-tmm}
+rec_norm_tmm <- recoRdseq.transform(
+  rec_pp,
+  method = "tmm",
+  normalize_by = group_col
+)
+
+norm_counts <- as.matrix(assay(rec_norm_tmm , "normCounts"))
+group_values <- as.character(colData(rec_norm_tmm)[[group_col]])
+group_levels <- unique(group_values)
+
+density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+for (grp in group_levels) {
+  grp_idx <- which(group_values == grp)
+  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+  density_df <- rbind(
+    density_df,
+    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
+  )
+}
+density_df$group <- factor(density_df$group, levels = group_levels)
+
+p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+  geom_density(alpha = 0.15, linewidth = 0.8) +
+  labs(
+    x = "Median normalized count per gene",
+    y = "Density",
+    color = group_col,
+    fill = group_col,
+    title = "Post-normalization gene median distributions"
+  ) +
+  theme_bw(base_size = 11)
+
+if (!is.null(group_color_map)) {
+  p_density <- p_density +
+    scale_color_manual(values = group_color_map, drop = FALSE) +
+    scale_fill_manual(values = group_color_map, drop = FALSE)
+}
+
+p_density
 ```
 
-## Differential Abundance Analysis
+(`rtcas1`)
 
-`recoRdseq.DE()` supports DESeq2, edgeR, and a Wilcoxon rank-sum test for sparse
-datasets (with an exclusion criterion for low-median genes that are zero only in
-one group). DESeq2 testing mode is explicit (`Wald` vs `LRT`).
+```{r normalize-and-density-rtcas1}
+rec_norm_rtcas1 <- recoRdseq.transform(
+  rec_pp,
+  method = "rtcas1",
+  normalize_by = group_col
+)
 
-```{r}
-# Multi-group differential abundance (DESeq2 + edgeR)
+norm_counts <- as.matrix(assay(rec_norm_rtcas1 , "normCounts"))
+group_values <- as.character(colData(rec_norm_rtcas1)[[group_col]])
+group_levels <- unique(group_values)
+
+density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+for (grp in group_levels) {
+  grp_idx <- which(group_values == grp)
+  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+  density_df <- rbind(
+    density_df,
+    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
+  )
+}
+density_df$group <- factor(density_df$group, levels = group_levels)
+
+p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+  geom_density(alpha = 0.15, linewidth = 0.8) +
+  labs(
+    x = "Median normalized count per gene",
+    y = "Density",
+    color = group_col,
+    fill = group_col,
+    title = "Post-normalization gene median distributions"
+  ) +
+  theme_bw(base_size = 11)
+
+if (!is.null(group_color_map)) {
+  p_density <- p_density +
+    scale_color_manual(values = group_color_map, drop = FALSE) +
+    scale_fill_manual(values = group_color_map, drop = FALSE)
+}
+
+p_density
+```
+
+
+For this dataset, `rlog` provides the most consistent normalization: a distributional dissimilarity warning was not triggered for `rlog`, and the post-normalization gene distribution profiles were visually well aligned across groups. We therefore use `rlog` for downstream analyses and plotting.
+
+
+## 4. Differential Expression
+
+Below, DE is run with **DESeq2 (Wald)** and **edgeR** on a single pairwise
+contrast so all downstream plots refer to the same groups.
+
+```{r de-analysis}
+group_levels <- unique(as.character(colData(rec_norm)[[group_col]]))
+if (length(group_levels) < 2) {
+  stop("Need at least two groups for DE analysis")
+}
+if (all(c("Chow", "Starch") %in% group_levels)) {
+  contrast_groups <- c("Chow", "Starch")
+} else {
+  stop("Expected groups 'Chow' and 'Starch' are not available in this dataset.")
+}
+
+rec_de_input <- rec_norm[, as.character(colData(rec_norm)[[group_col]]) %in% contrast_groups]
+rec_de_input[[group_col]] <- droplevels(as.factor(as.character(colData(rec_de_input)[[group_col]])))
+
+cat("DE methods: DESeq2 (Wald) + edgeR\n")
+cat("Contrast:", contrast_groups[2], "vs", contrast_groups[1], "\n")
+
 rec_de <- recoRdseq.DE(
-  rec_vst,
-  model_design = "~Condition",
+  rec_de_input,
+  model_design = paste0("~", group_col),
   de_methods = c("DESeq2", "edgeR"),
-  compare_by = "Condition",
+  compare_by = group_col,
   deseq2_test = "Wald"
 )
 
-head(S4Vectors::metadata(rec_de)$DESeq2_results)
-head(S4Vectors::metadata(rec_de)$edgeR_results)
+deseq_table <- as.data.frame(metadata(rec_de)$DESeq2_results)
+edger_table <- as.data.frame(metadata(rec_de)$edgeR_results)
 
-# Filter DEGs directly from the SummarizedExperiment (no manual metadata access)
-# Default: intersection across DE methods present in the object.
-deg_consensus <- recoRdseq.filterDEG(
-  rec_de,
-  max_adjusted_p_value = 0.05
-)
-head(deg_consensus)
+deseq_cols <- intersect(c("geneID", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj"), colnames(deseq_table))
+edger_cols <- intersect(c("geneID", "logFC", "logCPM", "F", "PValue", "padj"), colnames(edger_table))
 
-# Optional: union across methods.
-deg_union <- recoRdseq.filterDEG(
-  rec_de,
-  combine_methods = "union",
-  max_adjusted_p_value = 0.05
-)
-head(deg_union)
-
-# Wilcoxon (two-group example): control vs paraquat
-rec_two <- rec_vst[, rec_vst$Condition %in% c("control", "paraquat")]
-rec_two <- recoRdseq.DE(
-  rec_two,
-  model_design = "~Condition",
-  de_methods = "wilcoxon",
-  wilcoxon_exclude_percentile = 50
-)
-
-head(S4Vectors::metadata(rec_two)$wilcoxon_results)
-table(S4Vectors::metadata(rec_two)$wilcoxon_results$excluded)
+knitr::kable(head(deseq_table[, deseq_cols, drop = FALSE], 10), digits = 4,
+             caption = "Head of DESeq2 output table")
+knitr::kable(head(edger_table[, edger_cols, drop = FALSE], 10), digits = 4,
+             caption = "Head of edgeR output table")
 ```
 
-## Visualization
+## 5. Plot DE Hits for the Same Groups
 
-The package provides dedicated plotting helpers (`recoRdseq.plotStats()`,
-`recoRdseq.plotFeatures()`, `recoRdseq.plotPCA()`, `recoRdseq.plotUMAP()`,
-and `recoRdseq.plotHeatmap()`). By default, transformed/normalized
-(`normCounts`) data are used when available.
-
-```{r visualization}
-example_features <- rownames(SummarizedExperiment::assay(rec_de, "genomeCounts"))[1:4]
-p_stats <- recoRdseq.plotStats(
+```{r deg-filter}
+deg_hits <- recoRdseq.filterDEG(
   rec_de,
-  color_by = "Condition",
-  bar_value = c("genomeCounts", "identifiedSpacers")
+  de_methods = c("DESeq2", "edgeR"),
+  combine_methods = "intersect",
+  max_adjusted_p_value = 0.05
 )
+
+cat("Significant intersect hits (DESeq2 ∩ edgeR, padj < 0.05):", length(deg_hits), "\n")
+```
+
+```{r plot-features}
+feature_ids <- head(deg_hits, 9)
+if (length(feature_ids) == 0) {
+  feature_ids <- rownames(assay(rec_de, "normCounts"))[1:9]
+}
+
 p_features <- recoRdseq.plotFeatures(
   rec_de,
-  feature_ids = example_features,
-  color_by = "Condition"
-)
-p_pca <- recoRdseq.plotPCA(
+  feature_ids = feature_ids,
+  color_by = group_col,
+  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
+) + theme(legend.position = "bottom")
+
+p_features
+```
+
+```{r plot-volcano}
+p_volcano <- recoRdseq.plot(
   rec_de,
-  color_by = "Condition",
-  top_variable_features = 400
-)
-p_umap <- recoRdseq.plotUMAP(
-  rec_de,
-  color_by = "Condition",
-  top_variable_features = 400
-)
+  plot_types = "volcano",
+  color_by = group_col,
+  volcano_de_method = "DESeq2",
+  max_adjusted_p_value = 0.05,
+  min_abs_log2_fold_change = 0.5,
+  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
+)$volcano
+
+p_volcano
+```
+
+```{r plot-heatmap}
 p_heatmap <- recoRdseq.plotHeatmap(
   rec_de,
-  color_by = "Condition",
-  top_variable_features = 400,
+  color_by = group_col,
   heatmap_feature_source = "deg",
   heatmap_de_methods = c("DESeq2", "edgeR"),
   heatmap_combine_methods = "intersect",
   heatmap_max_adjusted_p_value = 0.05,
-  heatmap_n_features = 30
-)
-p_volcano <- recoRdseq.plot(
-  rec_de,
-  plot_types = "volcano",
-  color_by = "Condition",
-  volcano_de_method = "DESeq2"
-)$volcano
-
-plots <- list(
-  bar = p_stats,
-  feature_bar = p_features,
-  pca = p_pca,
-  umap = p_umap,
-  heatmap = p_heatmap,
-  volcano = p_volcano
+  heatmap_n_features = 30,
+  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
 )
 
-plots$heatmap
-plots$bar
-plots$feature_bar
-plots$pca
-plots$umap
-plots$volcano
+p_heatmap
 ```
 
-## Save DEG lists and plots
+## 6. Export Outputs
 
-```{r save-outputs}
-# Save full DESeq2 results with a DEG flag column (default behavior)
-recoRdseq.saveDEG(rec_de, "DESeq2_full_with_DEG_flag.csv", file_format = "csv")
+```{r export}
+out_dir <- file.path(tempdir(), "recordseq_vignette_outputs")
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-# Save a plain DEG-only list
-recoRdseq.saveDEG(deg_consensus, "DEG_list_consensus.txt", file_format = "txt")
+recoRdseq.saveDEG(rec_de, file.path(out_dir, "DE_full_with_flag.csv"), file_format = "csv")
+recoRdseq.saveDEG(deg_hits, file.path(out_dir, "DE_hits.txt"), file_format = "txt")
 
-# Save full table with a custom DEG set flag (e.g., union across methods)
-recoRdseq.saveDEG(
-  deg_union,
-  "DESeq2_full_with_union_flag.txt",
-  file_format = "txt",
-  recordseq_data = rec_de,
-  deg_flag_column = "is_union_deg"
-)
-
-# Save generated plots to PDF files
 recoRdseq.savePlots(
-  plots,
-  output_dir = "recordseq_plots",
+  list(features = p_features, volcano = p_volcano, heatmap = p_heatmap),
+  output_dir = out_dir,
   filename_prefix = "recordseq"
 )
+
+cat("Saved outputs to:", out_dir, "\n")
 ```
 
 # Session information {.unnumbered}

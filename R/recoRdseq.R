@@ -2569,7 +2569,8 @@ recoRdseq.plot <- function(recordseq_data,
       ) +
       ggplot2::scale_fill_manual(values = group_colors, drop = FALSE) +
       ggplot2::labs(x = x_label, y = feature_data_assay) +
-      .recordseq_theme_bar()
+      .recordseq_theme_bar() +
+      ggplot2::theme(legend.position = "bottom")
 
     if (length(feature_ids) > 1 && length(color_columns) > 1) {
       p_feature <- p_feature + ggplot2::facet_grid(feature ~ facet, scales = "free_y")
@@ -2628,8 +2629,23 @@ recoRdseq.plot <- function(recordseq_data,
         top_idx <- order(vars, decreasing = TRUE)[seq_len(top_variable_features)]
         umap_input <- umap_input[top_idx, , drop = FALSE]
       }
-      set.seed(1)
-      umap_res <- umap::umap(t(umap_input))
+      n_umap_samples <- ncol(umap_input)
+      if (n_umap_samples < 3) {
+        warning("UMAP plot requires at least 3 samples; skipping UMAP.")
+      } else {
+        umap_cfg <- umap::umap.defaults
+        max_neighbors <- n_umap_samples - 1L
+        if (is.null(umap_cfg$n_neighbors) || !is.numeric(umap_cfg$n_neighbors)) {
+          umap_cfg$n_neighbors <- min(15L, max_neighbors)
+        } else {
+          umap_cfg$n_neighbors <- max(
+            2L,
+            min(as.integer(umap_cfg$n_neighbors), max_neighbors)
+          )
+        }
+
+        set.seed(1)
+        umap_res <- umap::umap(t(umap_input), config = umap_cfg)
       df <- data.frame(
         UMAP1 = umap_res$layout[, 1],
         UMAP2 = umap_res$layout[, 2],
@@ -2709,6 +2725,7 @@ recoRdseq.plot <- function(recordseq_data,
         p_umap <- p_umap + ggplot2::facet_wrap(~facet)
       }
       out$umap <- p_umap
+      }
     }
   }
 
@@ -2879,8 +2896,69 @@ recoRdseq.plot <- function(recordseq_data,
         )
       )
 
-      up_col <- .recordseq_palette(2)[2]
-      down_col <- .recordseq_palette(2)[1]
+      resolve_group_color <- function(label, color_map, fallback) {
+        if (is.null(label) || is.na(label) || !nzchar(label) || length(color_map) == 0) {
+          return(fallback)
+        }
+        if (label %in% names(color_map)) {
+          return(unname(color_map[[label]]))
+        }
+
+        norm <- function(x) tolower(gsub("[^[:alnum:]]+", "", x))
+        target <- norm(label)
+        map_names <- names(color_map)
+        idx <- which(norm(map_names) == target)
+        if (length(idx) > 0) {
+          return(unname(color_map[[map_names[idx[1]]]]))
+        }
+
+        fallback
+      }
+
+      map_comparison_colors <- function(comparison_levels, color_map) {
+        defaults <- .recordseq_palette(2)
+        default_down <- defaults[1]
+        default_up <- defaults[2]
+        if (length(color_map) >= 1) {
+          default_down <- unname(color_map[[1]])
+        }
+        if (length(color_map) >= 2) {
+          default_up <- unname(color_map[[2]])
+        }
+
+        if (length(color_map) >= 2) {
+          fallback_den <- names(color_map)[1]
+          fallback_num <- names(color_map)[2]
+        } else {
+          fallback_den <- NA_character_
+          fallback_num <- NA_character_
+        }
+
+        out <- lapply(comparison_levels, function(comp) {
+          numerator <- fallback_num
+          denominator <- fallback_den
+          if (grepl("_vs_", comp, fixed = TRUE)) {
+            parts <- strsplit(comp, "_vs_", fixed = TRUE)[[1]]
+            if (length(parts) >= 2) {
+              numerator <- parts[1]
+              denominator <- parts[2]
+            }
+          } else if (grepl("\\.vs\\.", comp)) {
+            parts <- strsplit(comp, "\\.vs\\.")[[1]]
+            if (length(parts) >= 2) {
+              numerator <- parts[1]
+              denominator <- parts[2]
+            }
+          }
+          data.frame(
+            comparison = comp,
+            up_color = resolve_group_color(numerator, color_map, default_up),
+            down_color = resolve_group_color(denominator, color_map, default_down),
+            stringsAsFactors = FALSE
+          )
+        })
+        do.call(rbind, out)
+      }
 
       rank_top_genes <- function(d, n) {
         if (nrow(d) == 0L || n < 1L) {
@@ -2908,6 +2986,25 @@ recoRdseq.plot <- function(recordseq_data,
       }
 
       comparison_levels <- levels(df_v$comparison)
+      comparison_color_df <- map_comparison_colors(comparison_levels, group_colors)
+      comparison_color_df$comparison <- factor(
+        comparison_color_df$comparison,
+        levels = comparison_levels
+      )
+      df_v <- merge(
+        df_v,
+        comparison_color_df,
+        by = "comparison",
+        all.x = TRUE,
+        sort = FALSE
+      )
+      df_v$comparison <- factor(df_v$comparison, levels = comparison_levels)
+      df_v$point_color <- ifelse(
+        df_v$direction == "up",
+        df_v$up_color,
+        ifelse(df_v$direction == "down", df_v$down_color, "#CCCCCC")
+      )
+
       summary_df <- data.frame(
         comparison = comparison_levels,
         n_up = integer(length(comparison_levels)),
@@ -2924,14 +3021,38 @@ recoRdseq.plot <- function(recordseq_data,
         summary_df$y_max[i] <- if (is.finite(y_tmp)) y_tmp else 0
       }
       summary_df$comparison <- factor(summary_df$comparison, levels = comparison_levels)
+      summary_df <- merge(
+        summary_df,
+        comparison_color_df,
+        by = "comparison",
+        all.x = TRUE,
+        sort = FALSE
+      )
+      summary_df$comparison <- factor(summary_df$comparison, levels = comparison_levels)
       up_ann <- summary_df
       up_ann$x <- x_lim * 0.93
       up_ann$y <- summary_df$y_max * 0.97
       up_ann$label <- paste0("up: ", summary_df$n_up)
+      up_ann$ann_color <- summary_df$up_color
       down_ann <- summary_df
       down_ann$x <- -x_lim * 0.93
       down_ann$y <- summary_df$y_max * 0.97
       down_ann$label <- paste0("down: ", summary_df$n_down)
+      down_ann$ann_color <- summary_df$down_color
+
+      label_df <- merge(
+        label_df,
+        comparison_color_df,
+        by = "comparison",
+        all.x = TRUE,
+        sort = FALSE
+      )
+      label_df$comparison <- factor(label_df$comparison, levels = comparison_levels)
+      label_df$label_color <- ifelse(
+        label_df$direction == "up",
+        label_df$up_color,
+        label_df$down_color
+      )
 
       p_v <- ggplot2::ggplot(df_v, ggplot2::aes(x = log2FoldChange, y = neglog10padj)) +
         ggplot2::geom_hline(
@@ -2947,12 +3068,11 @@ recoRdseq.plot <- function(recordseq_data,
           color = "#CCCCCC", size = 1.1, alpha = 0.45
         ) +
         ggplot2::geom_point(
-          data  = df_v[df_v$direction == "down", , drop = FALSE],
-          color = down_col, size = 1.8, alpha = 0.90
-        ) +
-        ggplot2::geom_point(
-          data  = df_v[df_v$direction == "up",   , drop = FALSE],
-          color = up_col,   size = 1.8, alpha = 0.90
+          data  = df_v[df_v$direction != "ns", , drop = FALSE],
+          ggplot2::aes(color = point_color),
+          size = 1.8,
+          alpha = 0.90,
+          show.legend = FALSE
         )
 
       if (nrow(label_df) > 0L) {
@@ -2960,12 +3080,11 @@ recoRdseq.plot <- function(recordseq_data,
           if (nrow(label_df[label_df$direction == "up", , drop = FALSE]) > 0L) {
             p_v <- p_v + ggrepel::geom_text_repel(
               data          = label_df[label_df$direction == "up", , drop = FALSE],
-              ggplot2::aes(label = gene),
-              color         = up_col,
+              ggplot2::aes(label = gene, color = label_color),
               size          = 2.8,
               fontface      = "italic",
               segment.size  = 0.25,
-              segment.color = up_col,
+              segment.color = "#777777",
               box.padding   = 0.45,
               point.padding = 0.2,
               max.overlaps  = Inf,
@@ -2977,12 +3096,11 @@ recoRdseq.plot <- function(recordseq_data,
           if (nrow(label_df[label_df$direction == "down", , drop = FALSE]) > 0L) {
             p_v <- p_v + ggrepel::geom_text_repel(
               data          = label_df[label_df$direction == "down", , drop = FALSE],
-              ggplot2::aes(label = gene),
-              color         = down_col,
+              ggplot2::aes(label = gene, color = label_color),
               size          = 2.8,
               fontface      = "italic",
               segment.size  = 0.25,
-              segment.color = down_col,
+              segment.color = "#777777",
               box.padding   = 0.45,
               point.padding = 0.2,
               max.overlaps  = Inf,
@@ -2995,12 +3113,12 @@ recoRdseq.plot <- function(recordseq_data,
           p_v <- p_v +
             ggplot2::geom_text(
               data     = label_df,
-              ggplot2::aes(label = gene),
-              color    = ifelse(label_df$direction == "up", up_col, down_col),
+              ggplot2::aes(label = gene, color = label_color),
               size     = 2.8,
               fontface = "italic",
               nudge_x  = ifelse(label_df$direction == "up", 0.4, -0.4),
-              nudge_y  = 0.5
+              nudge_y  = 0.5,
+              show.legend = FALSE
             )
         }
       }
@@ -3008,21 +3126,21 @@ recoRdseq.plot <- function(recordseq_data,
       p_v <- p_v +
         ggplot2::geom_text(
           data = up_ann,
-          ggplot2::aes(x = x, y = y, label = label),
+          ggplot2::aes(x = x, y = y, label = label, color = ann_color),
           inherit.aes = FALSE,
           hjust = 1,
           size = 3.5,
           fontface = "bold",
-          color = up_col
+          show.legend = FALSE
         ) +
         ggplot2::geom_text(
           data = down_ann,
-          ggplot2::aes(x = x, y = y, label = label),
+          ggplot2::aes(x = x, y = y, label = label, color = ann_color),
           inherit.aes = FALSE,
           hjust = 0,
           size = 3.5,
           fontface = "bold",
-          color = down_col
+          show.legend = FALSE
         ) +
         ggplot2::labs(
           x       = expression(log[2]~"fold change"),
@@ -3039,6 +3157,7 @@ recoRdseq.plot <- function(recordseq_data,
         ggplot2::scale_y_continuous(
           expand = ggplot2::expansion(mult = c(0.01, 0.07))
         ) +
+        ggplot2::scale_color_identity() +
         .recordseq_theme_volcano()
       if (length(comparison_levels) > 1) {
         p_v <- p_v + ggplot2::facet_wrap(~comparison, scales = "free_y")

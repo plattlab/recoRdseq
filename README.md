@@ -103,13 +103,14 @@ input_dir <- system.file("extdata", package = "recoRdseq")
 
 # 1) Input
 rec <- recoRdseq.input(input_dir)
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec)))[1]
 
 # 2) Preprocess (filter + outlier detection)
 rec_pp <- recoRdseq.preprocess(
   rec,
   min_sample_counts = 1000,
   outlier_z_threshold = 3,
-  group_by = "Condition",
+  group_by = group_col,
   outlier_z_method = "median",
   outlier_side = "low",
   outlier_min_deficit_fraction = 0.25
@@ -119,15 +120,15 @@ rec_pp <- recoRdseq.preprocess(
 rec_norm <- recoRdseq.transform(
   rec_pp,
   method = "vst",
-  normalize_by = "Condition"
+  normalize_by = group_col
 )
 
 # 4) DE
 rec_de <- recoRdseq.DE(
   rec_norm,
-  model_design = "~Condition",
+  model_design = paste0("~", group_col),
   de_methods = c("DESeq2", "edgeR", "wilcoxon"),
-  compare_by = "Condition",
+  compare_by = group_col,
   deseq2_test = "Wald"
 )
 
@@ -388,11 +389,12 @@ When KS diagnostics indicate groups remain poorly aligned after normalization/tr
 Example:
 
 ```r
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_norm)))[1]
 rec_de <- recoRdseq.DE(
   rec_norm,
-  model_design = "~Condition",
+  model_design = paste0("~", group_col),
   de_methods = c("wilcoxon", "DESeq2"),
-  compare_by = "Condition",
+  compare_by = group_col,
   wilcoxon_exclude_percentile = 50
 )
 

@@ -45,5 +45,6 @@ input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 genes <- rownames(SummarizedExperiment::assay(rec_pp, "genomeCounts"))[1:3]
-recoRdseq.plotFeatures(rec_pp, feature_ids = genes, color_by = "Condition")
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+recoRdseq.plotFeatures(rec_pp, feature_ids = genes, color_by = group_col)
 }

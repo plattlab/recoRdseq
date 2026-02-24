@@ -34,6 +34,7 @@ Saves one or more plot objects to PDF files.
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
 recoRdseq.savePlots(p, tempdir(), filename_prefix = "recordseq")
 }

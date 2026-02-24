@@ -48,6 +48,7 @@ and a warning is issued if any group pair exceeds 0.25.
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "Condition")
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = group_col)
 SummarizedExperiment::assayNames(rec_norm)
 }

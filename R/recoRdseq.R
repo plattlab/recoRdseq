@@ -737,7 +737,8 @@ recoRdseq.preprocess <- function(recordseq_data,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' rec_norm <- recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = group_col)
 #' SummarizedExperiment::assayNames(rec_norm)
 #' @export
 recoRdseq.transform <- function(recordseq_data,
@@ -1336,7 +1337,7 @@ recoRdseq.transform <- function(recordseq_data,
 #' @param recordseq_data A \linkS4class{SummarizedExperiment} containing a
 #'   \code{genomeCounts} assay and sample metadata in \code{colData}.
 #' @param model_design A formula string beginning with \code{"~"} specifying
-#'   the model design (e.g. \code{"~Condition"}). When omitted, the first
+#'   the model design (e.g. \code{"~group"}). When omitted, the first
 #'   column of \code{colData} is used.
 #' @param de_methods Character vector specifying the DE method(s): \code{"DESeq2"},
 #'   \code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}. Multiple values may
@@ -1845,7 +1846,8 @@ recoRdseq.saveDEG <- function(deg_list,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' p <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
 #' recoRdseq.savePlots(p, tempdir(), filename_prefix = "recordseq")
 #' @export
 recoRdseq.savePlots <- function(plot_objects,
@@ -2208,7 +2210,8 @@ recoRdseq.savePlots <- function(plot_objects,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
 #' plots$bar
 #' plots$pca
 #' @export
@@ -3147,7 +3150,7 @@ recoRdseq.plot <- function(recordseq_data,
           y       = expression(-log[10]~"(adj. p-value)"),
           caption = paste0(
             "Thresholds: padj < ", max_adjusted_p_value,
-            "  |log\u2082FC| > ", min_abs_log2_fold_change
+            "  |log2FC| > ", min_abs_log2_fold_change
           )
         ) +
         ggplot2::scale_x_continuous(
@@ -3181,7 +3184,8 @@ recoRdseq.plot <- function(recordseq_data,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' recoRdseq.plotStats(rec_pp, color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' recoRdseq.plotStats(rec_pp, color_by = group_col)
 #' @export
 recoRdseq.plotStats <- function(recordseq_data,
                                 color_by = NULL,
@@ -3208,7 +3212,8 @@ recoRdseq.plotStats <- function(recordseq_data,
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
 #' genes <- rownames(SummarizedExperiment::assay(rec_pp, "genomeCounts"))[1:3]
-#' recoRdseq.plotFeatures(rec_pp, feature_ids = genes, color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' recoRdseq.plotFeatures(rec_pp, feature_ids = genes, color_by = group_col)
 #' @export
 recoRdseq.plotFeatures <- function(recordseq_data,
                                    feature_ids,
@@ -3235,7 +3240,8 @@ recoRdseq.plotFeatures <- function(recordseq_data,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' recoRdseq.plotPCA(rec_pp, color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' recoRdseq.plotPCA(rec_pp, color_by = group_col)
 #' @export
 recoRdseq.plotPCA <- function(recordseq_data,
                               data_assay = NULL,
@@ -3262,7 +3268,8 @@ recoRdseq.plotPCA <- function(recordseq_data,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' recoRdseq.plotUMAP(rec_pp, color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' recoRdseq.plotUMAP(rec_pp, color_by = group_col)
 #' @export
 recoRdseq.plotUMAP <- function(recordseq_data,
                                data_assay = NULL,
@@ -3290,7 +3297,8 @@ recoRdseq.plotUMAP <- function(recordseq_data,
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
 #' rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-#' recoRdseq.plotHeatmap(rec_pp, color_by = "Condition")
+#' group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+#' recoRdseq.plotHeatmap(rec_pp, color_by = group_col)
 #' @export
 recoRdseq.plotHeatmap <- function(recordseq_data,
                                   data_assay = NULL,

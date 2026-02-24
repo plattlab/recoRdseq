@@ -122,7 +122,8 @@ test_that("recoRdseq.preprocess stops on non-SE input", {
 test_that("recoRdseq.preprocess detects low-depth outliers using automatic replicate groups", {
   rec <- recoRdseq.input(input_dir)
   mat <- assay(rec, "genomeCounts")
-  mat[, "sample1"] <- 0
+  sample_id <- names(which.max(colSums(mat)))
+  mat[, sample_id] <- 0
   assay(rec, "genomeCounts") <- mat
 
   rec_pp <- recoRdseq.preprocess(
@@ -131,7 +132,7 @@ test_that("recoRdseq.preprocess detects low-depth outliers using automatic repli
     outlier_z_threshold = 2,
     min_samples_per_group = 3
   )
-  expect_true("sample1" %in% S4Vectors::metadata(rec_pp)$outliers)
+  expect_true(sample_id %in% S4Vectors::metadata(rec_pp)$outliers)
 })
 
 test_that("recoRdseq.preprocess validates group_by columns", {
@@ -506,7 +507,8 @@ test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
 test_that("recoRdseq.plot returns a list with requested plot types", {
   rec    <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-  plots  <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = "Condition")
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
+  plots  <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
   expect_type(plots, "list")
   expect_named(plots, c("bar", "pca"))
 })
@@ -514,9 +516,10 @@ test_that("recoRdseq.plot returns a list with requested plot types", {
 test_that("recoRdseq.plot bar shows group means with sample-level dots", {
   rec    <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-  plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = "Condition")
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
+  plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = group_col)
   expect_s3_class(plots$bar, "gg")
-  expect_equal(plots$bar$labels$x, "Condition")
+  expect_equal(plots$bar$labels$x, group_col)
   expect_equal(plots$bar$labels$y, "genomeCounts")
 
   layer_stats <- vapply(plots$bar$layers, function(layer) class(layer$stat)[1], character(1))
@@ -530,13 +533,14 @@ test_that("recoRdseq.plot bar shows group means with sample-level dots", {
 test_that("recoRdseq.plot feature_bar supports multiple features and assay choice", {
   rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
   assay(rec_pp, "normCounts") <- log2(assay(rec_pp, "genomeCounts") + 1)
   feature_ids <- rownames(assay(rec_pp, "genomeCounts"))[1:3]
 
   plots_default <- recoRdseq.plot(
     rec_pp,
     plot_types = "feature_bar",
-    color_by = "Condition",
+    color_by = group_col,
     feature_ids = feature_ids
   )
   expect_s3_class(plots_default$feature_bar, "gg")
@@ -554,7 +558,7 @@ test_that("recoRdseq.plot feature_bar supports multiple features and assay choic
   plots_raw <- recoRdseq.plot(
     rec_pp,
     plot_types = "feature_bar",
-    color_by = "Condition",
+    color_by = group_col,
     feature_ids = feature_ids[1],
     feature_data_assay = "genomeCounts"
   )
@@ -565,39 +569,41 @@ test_that("recoRdseq.plot feature_bar supports multiple features and assay choic
 test_that("split plot functions return expected object classes", {
   rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
   assay(rec_pp, "normCounts") <- log2(assay(rec_pp, "genomeCounts") + 1)
   feature_ids <- rownames(assay(rec_pp, "genomeCounts"))[1:2]
 
-  p_stats <- recoRdseq.plotStats(rec_pp, color_by = "Condition")
+  p_stats <- recoRdseq.plotStats(rec_pp, color_by = group_col)
   expect_s3_class(p_stats, "gg")
 
   p_features <- recoRdseq.plotFeatures(
     rec_pp,
     feature_ids = feature_ids,
-    color_by = "Condition"
+    color_by = group_col
   )
   expect_s3_class(p_features, "gg")
   feature_geom_classes <- vapply(p_features$layers, function(layer) class(layer$geom)[1], character(1))
   expect_true("GeomBoxplot" %in% feature_geom_classes)
 
-  p_pca <- recoRdseq.plotPCA(rec_pp, color_by = "Condition")
+  p_pca <- recoRdseq.plotPCA(rec_pp, color_by = group_col)
   expect_s3_class(p_pca, "gg")
 
-  p_umap <- recoRdseq.plotUMAP(rec_pp, color_by = "Condition")
+  p_umap <- recoRdseq.plotUMAP(rec_pp, color_by = group_col)
   expect_s3_class(p_umap, "gg")
 
   skip_if_not_installed("pheatmap")
-  p_heatmap <- recoRdseq.plotHeatmap(rec_pp, color_by = "Condition", top_variable_features = 20)
+  p_heatmap <- recoRdseq.plotHeatmap(rec_pp, color_by = group_col, top_variable_features = 20)
   expect_true(inherits(p_heatmap, "pheatmap"))
 })
 
 test_that("recoRdseq.plot supports faceting by multiple color_by and bar_value columns", {
   rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
   plots <- recoRdseq.plot(
     rec_pp,
     plot_types = "bar",
-    color_by = c("Condition", "identifiedSpacers"),
+    color_by = c(group_col, "identifiedSpacers"),
     bar_value = c("genomeCounts", "uniqueSpacers")
   )
   expect_s3_class(plots$bar, "gg")
@@ -676,7 +682,8 @@ test_that("recoRdseq.plot umap uses Seurat-style axis arrows", {
   skip_if_not_installed("umap")
   rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-  plots <- recoRdseq.plot(rec_pp, plot_types = "umap", color_by = "Condition")
+  group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
+  plots <- recoRdseq.plot(rec_pp, plot_types = "umap", color_by = group_col)
 
   expect_s3_class(plots$umap, "gg")
   geom_classes <- vapply(plots$umap$layers, function(layer) class(layer$geom)[1], character(1))

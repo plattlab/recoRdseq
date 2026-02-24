@@ -23,7 +23,8 @@ knitr::opts_chunk$set(
   comment = "#>",
   fig.width = 7.2,
   fig.height = 5.2,
-  dpi = 300
+  dpi = 300,
+  fig.crop = FALSE
 )
 ```
 
@@ -61,7 +62,20 @@ cat("Dimensions:", nrow(rec), "features x", ncol(rec), "samples\n")
 print(table(meta[[group_col]]))
 ```
 
-## 2. Preprocess
+## 2. GenomeCounts Summary Plot
+
+```{r plot-genomecounts-summary}
+p_genomecounts_summary <- recoRdseq.plotStats(
+  rec,
+  color_by = group_col,
+  bar_value = "genomeCounts",
+  group_color_map = group_color_map
+)
+
+p_genomecounts_summary
+```
+
+## 3. Preprocess
 
 ```{r preprocess}
 rec_pp <- recoRdseq.preprocess(
@@ -78,7 +92,7 @@ cat("After preprocessing:", nrow(rec_pp), "features x", ncol(rec_pp), "samples\n
 cat("Outliers removed:", paste(metadata(rec_pp)$outliers, collapse = ", "), "\n")
 ```
 
-## 3. Compare normalization strategies
+## 4. Compare normalization strategies
 
 We use different normalization strategies and then compare group-level gene
 distributions.
@@ -265,7 +279,7 @@ p_density
 For this dataset, `rlog` provides the most consistent normalization: a distributional dissimilarity warning was not triggered for `rlog`, and the post-normalization gene distribution profiles were visually well aligned across groups. We therefore use `rlog` for downstream analyses and plotting.
 
 
-## 4. Differential Expression
+## 5. Differential Expression
 
 Below, DE is run with **DESeq2 (Wald)** and **edgeR** on a single pairwise
 contrast so all downstream plots refer to the same groups.
@@ -307,7 +321,7 @@ knitr::kable(head(edger_table[, edger_cols, drop = FALSE], 10), digits = 4,
              caption = "Head of edgeR output table")
 ```
 
-## 5. Plot DE Hits for the Same Groups
+## 6. Plot DE Hits for the Same Groups
 
 ```{r deg-filter}
 deg_hits <- recoRdseq.filterDEG(
@@ -365,7 +379,168 @@ p_heatmap <- recoRdseq.plotHeatmap(
 p_heatmap
 ```
 
-## 6. Export Outputs
+## 7. Wilcoxon Utility Under Controlled Sparsity
+
+Ground truth is defined as the current consensus DE set from the original
+comparison (`DESeq2 ∩ edgeR`).
+
+```{r wilcoxon-ground-truth}
+ground_truth_deg <- deg_hits
+cat("Ground-truth DEGs (DESeq2 ∩ edgeR):", length(ground_truth_deg), "\n")
+```
+
+Downsample only the Starch samples so the downsampled Starch libraries have a
+mean of 10,000 reads with a minimum near 5,000 and maximum near 13,000.
+
+```{r starch-downsampling}
+counts_mat <- as.matrix(assay(rec_de_input, "genomeCounts"))
+sample_meta <- as.data.frame(colData(rec_de_input))
+
+starch_idx <- which(as.character(sample_meta[[group_col]]) == "Starch")
+chow_idx <- which(as.character(sample_meta[[group_col]]) == "Chow")
+if (length(starch_idx) == 0 || length(chow_idx) == 0) {
+  stop("Both Chow and Starch groups are required for this section.")
+}
+
+orig_lib_sizes <- colSums(counts_mat)
+n_starch <- length(starch_idx)
+
+if (n_starch == 1L) {
+  target_sizes <- 10000L
+} else if (n_starch == 2L) {
+  target_sizes <- c(7000L, 13000L)
+} else {
+  target_sizes <- rep(10000L, n_starch)
+  target_sizes[1] <- 5000L
+  target_sizes[n_starch] <- 13000L
+  target_sizes[2] <- target_sizes[2] + 2000L
+}
+
+starch_samples <- colnames(counts_mat)[starch_idx]
+names(target_sizes) <- starch_samples
+
+set.seed(1)
+down_counts <- counts_mat
+for (sample_id in starch_samples) {
+  j <- match(sample_id, colnames(counts_mat))
+  gene_counts <- as.integer(round(counts_mat[, j]))
+  gene_counts[gene_counts < 0] <- 0L
+  this_lib <- sum(gene_counts)
+  if (this_lib == 0) {
+    down_counts[, j] <- 0L
+    next
+  }
+  this_target <- min(target_sizes[[sample_id]], this_lib)
+  down_counts[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
+}
+
+down_lib_sizes <- colSums(down_counts)
+
+downsample_summary <- data.frame(
+  sample = starch_samples,
+  original_library = as.integer(orig_lib_sizes[starch_samples]),
+  target_library = as.integer(target_sizes[starch_samples]),
+  downsampled_library = as.integer(down_lib_sizes[starch_samples]),
+  stringsAsFactors = FALSE
+)
+knitr::kable(downsample_summary, caption = "Starch downsampling summary")
+
+downsampled_library <- down_lib_sizes[starch_samples]
+cat("Downsampled Starch library mean:", round(mean(downsampled_library), 1), "\n")
+cat("Downsampled Starch library min:", min(downsampled_library), "\n")
+cat("Downsampled Starch library max:", max(downsampled_library), "\n")
+```
+
+Run DE again on the downsampled data using all three approaches.
+
+```{r de-downsampled-all-methods}
+rec_downsampled <- rec_de_input
+assays(rec_downsampled)[["genomeCounts"]] <- down_counts
+
+rec_downsampled_de <- recoRdseq.DE(
+  rec_downsampled,
+  model_design = paste0("~", group_col),
+  de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+  compare_by = group_col,
+  deseq2_test = "Wald"
+)
+
+deg_down_deseq2 <- recoRdseq.filterDEG(
+  rec_downsampled_de,
+  de_methods = "DESeq2",
+  max_adjusted_p_value = 0.05
+)
+deg_down_edger <- recoRdseq.filterDEG(
+  rec_downsampled_de,
+  de_methods = "edgeR",
+  max_adjusted_p_value = 0.05
+)
+deg_down_wilcox <- recoRdseq.filterDEG(
+  rec_downsampled_de,
+  de_methods = "wilcoxon",
+  max_adjusted_p_value = 0.05
+)
+```
+
+Assess true positives and false positives against the original consensus ground
+truth.
+
+```{r tp-fp-evaluation}
+tp_deseq2 <- length(intersect(deg_down_deseq2, ground_truth_deg))
+tp_edger <- length(intersect(deg_down_edger, ground_truth_deg))
+tp_wilcox <- length(intersect(deg_down_wilcox, ground_truth_deg))
+
+fp_deseq2 <- length(setdiff(deg_down_deseq2, ground_truth_deg))
+fp_edger <- length(setdiff(deg_down_edger, ground_truth_deg))
+fp_wilcox <- length(setdiff(deg_down_wilcox, ground_truth_deg))
+
+fn_deseq2 <- length(setdiff(ground_truth_deg, deg_down_deseq2))
+fn_edger <- length(setdiff(ground_truth_deg, deg_down_edger))
+fn_wilcox <- length(setdiff(ground_truth_deg, deg_down_wilcox))
+
+called_deseq2 <- length(deg_down_deseq2)
+called_edger <- length(deg_down_edger)
+called_wilcox <- length(deg_down_wilcox)
+
+eval_table <- data.frame(
+  method = c("DESeq2", "edgeR", "wilcoxon"),
+  called = c(called_deseq2, called_edger, called_wilcox),
+  true_positive = c(tp_deseq2, tp_edger, tp_wilcox),
+  false_positive = c(fp_deseq2, fp_edger, fp_wilcox),
+  false_negative = c(fn_deseq2, fn_edger, fn_wilcox),
+  precision = c(
+    ifelse(called_deseq2 == 0, NA, tp_deseq2 / called_deseq2),
+    ifelse(called_edger == 0, NA, tp_edger / called_edger),
+    ifelse(called_wilcox == 0, NA, tp_wilcox / called_wilcox)
+  ),
+  recall = c(
+    ifelse(length(ground_truth_deg) == 0, NA, tp_deseq2 / length(ground_truth_deg)),
+    ifelse(length(ground_truth_deg) == 0, NA, tp_edger / length(ground_truth_deg)),
+    ifelse(length(ground_truth_deg) == 0, NA, tp_wilcox / length(ground_truth_deg))
+  ),
+  stringsAsFactors = FALSE
+)
+knitr::kable(eval_table, digits = 3, caption = "TP/FP evaluation on downsampled Starch comparison")
+
+eval_long <- eval_table[, c("method", "true_positive", "false_positive")]
+eval_long <- tidyr::pivot_longer(
+  eval_long,
+  cols = c("true_positive", "false_positive"),
+  names_to = "metric",
+  values_to = "n_features"
+)
+
+p_eval <- ggplot(eval_long, aes(x = method, y = n_features, fill = metric)) +
+  geom_col(position = "dodge", width = 0.7) +
+  labs(x = NULL, y = "Number of features", fill = NULL,
+       title = "Downsampled Starch: true positives vs false positives") +
+  scale_fill_manual(values = c("true_positive" = "#42bb7f", "false_positive" = "#ed915c")) +
+  theme_bw(base_size = 11)
+
+p_eval
+```
+
+## 8. Export Outputs
 
 ```{r export}
 out_dir <- file.path(tempdir(), "recordseq_vignette_outputs")
@@ -375,7 +550,13 @@ recoRdseq.saveDEG(rec_de, file.path(out_dir, "DE_full_with_flag.csv"), file_form
 recoRdseq.saveDEG(deg_hits, file.path(out_dir, "DE_hits.txt"), file_format = "txt")
 
 recoRdseq.savePlots(
-  list(features = p_features, volcano = p_volcano, heatmap = p_heatmap),
+  list(
+    genomecounts_summary = p_genomecounts_summary,
+    features = p_features,
+    volcano = p_volcano,
+    heatmap = p_heatmap,
+    downsample_eval = p_eval
+  ),
   output_dir = out_dir,
   filename_prefix = "recordseq"
 )

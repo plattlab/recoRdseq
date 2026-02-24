@@ -22,7 +22,7 @@ recoRdseq.DE(
 \code{genomeCounts} assay and sample metadata in \code{colData}.}
 
 \item{model_design}{A formula string beginning with \code{"~"} specifying
-the model design (e.g. \code{"~Condition"}). When omitted, the first
+the model design (e.g. \code{"~group"}). When omitted, the first
 column of \code{colData} is used.}
 
 \item{de_methods}{Character vector specifying the DE method(s): \code{"DESeq2"},

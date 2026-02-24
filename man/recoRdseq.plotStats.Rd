@@ -44,5 +44,6 @@ statistics, with individual sample points overlaid.
 input_dir <- system.file("extdata", package = "recoRdseq")
 rec <- recoRdseq.input(input_dir)
 rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-recoRdseq.plotStats(rec_pp, color_by = "Condition")
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_pp)))[1]
+recoRdseq.plotStats(rec_pp, color_by = group_col)
 }

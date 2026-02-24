@@ -18,20 +18,20 @@ recoRdseq.filterDEG(
 \itemize{
   \item a \code{data.frame} of DE results (must contain a \code{padj}
     or \code{p.adj} column), or
-  \item a \linkS4class{SummarizedExperiment} returned by
+  \item a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} returned by
     \code{\link{recoRdseq.DE}}.
 }
-When a \linkS4class{SummarizedExperiment} is provided, results are pulled
+When a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} is provided, results are pulled
 automatically from \code{rowData}/\code{metadata}.}
 
 \item{de_methods}{Character vector of DE methods to use when
-\code{de_input} is a \linkS4class{SummarizedExperiment}:
+\code{de_input} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}:
 \code{"DESeq2"}, \code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}.
 \code{NULL} (default) uses all methods present in the object.
 Ignored when \code{de_input} is a \code{data.frame}.}
 
 \item{combine_methods}{How to combine DEG sets across methods when
-\code{de_input} is a \linkS4class{SummarizedExperiment} and multiple
+\code{de_input} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} and multiple
 methods are used: \code{"intersect"} (default) or \code{"union"}.}
 
 \item{max_adjusted_p_value}{Maximum adjusted p-value threshold (default:
@@ -50,7 +50,7 @@ A character vector of gene identifiers that pass the specified filter.
 \description{
 Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
 adjusted p-value threshold or top-\code{n} rank. For
-\linkS4class{SummarizedExperiment} input, the default behavior is to combine
+\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} input, the default behavior is to combine
 DEG sets across all available methods by intersection.
 }
 \examples{

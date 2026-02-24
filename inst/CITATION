@@ -1,10 +1,9 @@
 bibentry(
   bibtype = "Manual",
-  title   = "recoRdseq: Secondary Analysis of Record-seq Data",
+  title   = "recoRdseq: Secondary Analysis of Record-Seq Data",
   author  = person("Tanmay", "Tanna",
     email   = "ttanna@ethz.ch",
     comment = c(ORCID = "0000-0002-1150-0188")),
   year    = "2026",
-  note    = paste("R package version", meta$Version),
-  url     = "https://github.com/plattlab/recoRdseq"
+  note    = paste("R package version", meta$Version)
 )

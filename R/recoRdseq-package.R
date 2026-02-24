@@ -1,4 +1,4 @@
-#' recoRdseq: Secondary Analysis of Record-seq Data
+#' recoRdseq: Secondary Analysis of Record-Seq Data
 #'
 #' @description
 #' The \pkg{recoRdseq} package provides a complete toolkit for secondary
@@ -6,7 +6,7 @@
 #' covering the full workflow from count-matrix import to differential abundance
 #' analysis and publication-ready visualization.
 #'
-#' All data are stored in a \linkS4class{SummarizedExperiment} container,
+#' All data are stored in a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} container,
 #' keeping counts, metadata, normalization results, and DE results in one
 #' tidy object throughout the analysis.
 #'
@@ -15,7 +15,7 @@
 #'   \item{\code{\link{recoRdseq.input}}}{
 #'     Import genome count matrices, sample metadata, optional summary
 #'     statistics, and optional plasmid counts into a
-#'     \linkS4class{SummarizedExperiment}.}
+#'     \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}.}
 #'   \item{\code{\link{recoRdseq.preprocess}}}{
 #'     Filter low-count features and samples; detect and remove library-size
 #'     outliers using a z-score criterion.}
@@ -28,7 +28,7 @@
 #'     with explicit Wald/LRT control for DESeq2.}
 #'   \item{\code{\link{recoRdseq.filterDEG}}}{
 #'     Filter DE results by adjusted p-value threshold or top-n rank,
-#'     directly from a \linkS4class{SummarizedExperiment} or a results table.}
+#'     directly from a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} or a results table.}
 #'   \item{\code{\link{recoRdseq.saveDEG}}}{
 #'     Save DEG lists to CSV or TXT without quotes or row indices.}
 #'   \item{\code{\link{recoRdseq.plot}}}{

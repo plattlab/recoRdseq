@@ -522,12 +522,11 @@ eval_table <- data.frame(
 )
 knitr::kable(eval_table, digits = 3, caption = "TP/FP evaluation on downsampled Starch comparison")
 
-eval_long <- eval_table[, c("method", "true_positive", "false_positive")]
-eval_long <- tidyr::pivot_longer(
-  eval_long,
-  cols = c("true_positive", "false_positive"),
-  names_to = "metric",
-  values_to = "n_features"
+eval_long <- data.frame(
+  method = rep(eval_table$method, times = 2),
+  metric = rep(c("true_positive", "false_positive"), each = nrow(eval_table)),
+  n_features = c(eval_table$true_positive, eval_table$false_positive),
+  stringsAsFactors = FALSE
 )
 
 p_eval <- ggplot(eval_long, aes(x = method, y = n_features, fill = metric)) +

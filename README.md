@@ -16,7 +16,7 @@ Package metadata:
 
 - Version: `2.0.0`
 - Author: Tanmay Tanna ([ORCID: 0000-0002-1150-0188](https://orcid.org/0000-0002-1150-0188))
-- Repository: <https://github.com/plattlab/recoRdseq>
+- Repository: available from the maintainer
 
 ## Table of Contents
 

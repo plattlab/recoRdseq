@@ -11,6 +11,12 @@ utils::globalVariables(
     "gene",
     "group",
     "sample",
-    "value"
+    "value",
+    "point_color",
+    "label_color",
+    "x",
+    "y",
+    "label",
+    "ann_color"
   )
 )

@@ -13,13 +13,13 @@ recoRdseq.transform(
 }
 \arguments{
 \item{recordseq_data}{A counts matrix (\code{data.frame} or \code{matrix}; rows =
-features, columns = samples) or a \linkS4class{SummarizedExperiment}
+features, columns = samples) or a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}
 containing a \code{genomeCounts} assay.}
 
 \item{sample_metadata}{A \code{data.frame} of sample metadata (rows = samples,
 columns = metadata factors). Required for \code{"rlog"},
 \code{"vst"}, and \code{"sizeFactorNorm"} transformations. Ignored when
-\code{recordseq_data} is a \linkS4class{SummarizedExperiment} (metadata is taken
+\code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} (metadata is taken
 from \code{colData}).}
 
 \item{method}{Normalization/transformation method. One of
@@ -32,14 +32,14 @@ comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
 (default), the first metadata column is used when available.}
 }
 \value{
-If \code{recordseq_data} is a \linkS4class{SummarizedExperiment}, returns
+If \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}, returns
   the updated object with a \code{normCounts} assay added. Otherwise
   returns the transformed counts matrix.
 }
 \description{
 Normalizes and/or transforms count data using the specified method, storing
 the result in the \code{normCounts} assay of the returned
-\linkS4class{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
+\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
 computed across experimental groups (defined by \code{normalize_by}, or the
 first metadata column when \code{normalize_by} is \code{NULL})
 and a warning is issued if any group pair exceeds 0.25.

@@ -13,7 +13,7 @@ recoRdseq.plotFeatures(
 )
 }
 \arguments{
-\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing assays and
+\item{recordseq_data}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing assays and
 sample metadata.}
 
 \item{feature_ids}{Feature IDs (for example, gene IDs) to plot when

@@ -17,7 +17,7 @@ recoRdseq.preprocess(
 )
 }
 \arguments{
-\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing a
+\item{recordseq_data}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing a
 \code{genomeCounts} assay.}
 
 \item{min_sample_counts}{Minimum cumulative counts per sample; samples
@@ -50,7 +50,7 @@ outlier detection (default: 3).}
 this additional gate.}
 }
 \value{
-A filtered \linkS4class{SummarizedExperiment}. Removed sample names
+A filtered \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. Removed sample names
   are stored in \code{S4Vectors::metadata(rec)$outliers}.
 }
 \description{

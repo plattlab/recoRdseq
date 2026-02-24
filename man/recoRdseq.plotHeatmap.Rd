@@ -20,7 +20,7 @@ recoRdseq.plotHeatmap(
 )
 }
 \arguments{
-\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing assays and
+\item{recordseq_data}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing assays and
 sample metadata.}
 
 \item{data_assay}{Name of the assay to use for ordination and heatmap

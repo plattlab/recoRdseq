@@ -18,7 +18,7 @@ recoRdseq.DE(
 )
 }
 \arguments{
-\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing a
+\item{recordseq_data}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing a
 \code{genomeCounts} assay and sample metadata in \code{colData}.}
 
 \item{model_design}{A formula string beginning with \code{"~"} specifying
@@ -53,13 +53,13 @@ shrinkage when available for DESeq2 Wald contrasts (default: \code{TRUE}).}
 \code{edgeR::glmQLFTest}. May be a numeric index or coefficient name.}
 }
 \value{
-The input \linkS4class{SummarizedExperiment} with DE results appended
+The input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE results appended
   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
 }
 \description{
 Performs differential abundance analysis on the \code{genomeCounts} assay
-of the input \linkS4class{SummarizedExperiment} using one or more methods.
+of the input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} using one or more methods.
 Results are stored in both \code{rowData} and \code{S4Vectors::metadata()}.
 }
 \examples{

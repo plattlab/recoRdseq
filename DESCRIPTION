@@ -1,6 +1,6 @@
 Package: recoRdseq
 Type: Package
-Title: Secondary Analysis of Record-seq Data
+Title: Secondary Analysis of Record-Seq Data
 Version: 2.0.0
 Authors@R: person("Tanmay", "Tanna",
     email = "ttanna@ethz.ch",
@@ -50,7 +50,5 @@ biocViews:
     DifferentialExpression,
     Normalization,
     Visualization
-URL: https://github.com/plattlab/recoRdseq
-BugReports: https://github.com/plattlab/recoRdseq/issues
 RoxygenNote: 7.3.3
 VignetteBuilder: knitr

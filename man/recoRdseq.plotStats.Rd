@@ -12,7 +12,7 @@ recoRdseq.plotStats(
 )
 }
 \arguments{
-\item{recordseq_data}{A \linkS4class{SummarizedExperiment} containing assays and
+\item{recordseq_data}{A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing assays and
 sample metadata.}
 
 \item{color_by}{Name(s) of \code{colData} columns used for color grouping.

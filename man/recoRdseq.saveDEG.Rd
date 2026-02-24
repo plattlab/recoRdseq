@@ -16,7 +16,7 @@ recoRdseq.saveDEG(
 \arguments{
 \item{deg_list}{DEG input to save. One of:
 \itemize{
-  \item a \linkS4class{SummarizedExperiment} containing DE results (default:
+  \item a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing DE results (default:
     exports the full DE table for \code{de_method} and adds a DEG flag),
   \item a character vector or one-column \code{data.frame} of genes
     (typically from \code{\link{recoRdseq.filterDEG}}), exported as a
@@ -27,7 +27,7 @@ recoRdseq.saveDEG(
 
 \item{file_format}{Output format: \code{"csv"} (default) or \code{"txt"}.}
 
-\item{recordseq_data}{Optional \linkS4class{SummarizedExperiment} with DE
+\item{recordseq_data}{Optional \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE
 results. When provided with a gene list in \code{deg_list}, exports the
 full DE table (from \code{de_method}) plus a DEG flag column marking genes
 present in \code{deg_list}.}

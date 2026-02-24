@@ -396,7 +396,7 @@ zscorestandardize <- function(x, method = "mean") {
 #' Create SummarizedExperiment Object
 #'
 #' Reads genome counts, metadata, and optionally summary statistics and plasmid
-#' counts, returning a \linkS4class{SummarizedExperiment} with \code{genomeCounts}
+#' counts, returning a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with \code{genomeCounts}
 #' as the primary assay. Plasmid counts are stored in \code{metadata()} and
 #' added as a second assay only when their feature rows match those of
 #' \code{genomeCounts}.
@@ -408,7 +408,7 @@ zscorestandardize <- function(x, method = "mean") {
 #'   directory that contains a metadata file.
 #' @param sample_summary Optional path to a per-sample summary statistics file.
 #' @param plasmid_counts Optional path to a plasmid counts file.
-#' @return A \linkS4class{SummarizedExperiment} containing genome counts as
+#' @return A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing genome counts as
 #'   assays and metadata as \code{colData}.
 #' @examples
 #' input_dir <- system.file("extdata", package = "recoRdseq")
@@ -565,7 +565,7 @@ recoRdseq.input <- function(genome_counts,
 #' Filters lowly expressed features, removes samples with insufficient counts,
 #' and performs z-score-based outlier detection within each replicate group.
 #'
-#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing a
+#' @param recordseq_data A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing a
 #'   \code{genomeCounts} assay.
 #' @param min_sample_counts Minimum cumulative counts per sample; samples
 #'   below this threshold are removed (default: 5000).
@@ -588,7 +588,7 @@ recoRdseq.input <- function(genome_counts,
 #'   \code{0.25}) required for low-depth outlier removal, computed as
 #'   \eqn{(\mu_{group} - x_{sample}) / \mu_{group}}. Set to \code{0} to disable
 #'   this additional gate.
-#' @return A filtered \linkS4class{SummarizedExperiment}. Removed sample names
+#' @return A filtered \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. Removed sample names
 #'   are stored in \code{S4Vectors::metadata(rec)$outliers}.
 #' @examples
 #' input_dir <- system.file("extdata", package = "recoRdseq")
@@ -710,18 +710,18 @@ recoRdseq.preprocess <- function(recordseq_data,
 #'
 #' Normalizes and/or transforms count data using the specified method, storing
 #' the result in the \code{normCounts} assay of the returned
-#' \linkS4class{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
+#' \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
 #' computed across experimental groups (defined by \code{normalize_by}, or the
 #' first metadata column when \code{normalize_by} is \code{NULL})
 #' and a warning is issued if any group pair exceeds 0.25.
 #'
 #' @param recordseq_data A counts matrix (\code{data.frame} or \code{matrix}; rows =
-#'   features, columns = samples) or a \linkS4class{SummarizedExperiment}
+#'   features, columns = samples) or a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}
 #'   containing a \code{genomeCounts} assay.
 #' @param sample_metadata A \code{data.frame} of sample metadata (rows = samples,
 #'   columns = metadata factors). Required for \code{"rlog"},
 #'   \code{"vst"}, and \code{"sizeFactorNorm"} transformations. Ignored when
-#'   \code{recordseq_data} is a \linkS4class{SummarizedExperiment} (metadata is taken
+#'   \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} (metadata is taken
 #'   from \code{colData}).
 #' @param method Normalization/transformation method. One of
 #'   \code{"log2"}, \code{"rlog"}, \code{"vst"} (default),
@@ -730,7 +730,7 @@ recoRdseq.preprocess <- function(recordseq_data,
 #' @param normalize_by Group factor to normalize by and to use for KS warning
 #'   comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
 #'   (default), the first metadata column is used when available.
-#' @return If \code{recordseq_data} is a \linkS4class{SummarizedExperiment}, returns
+#' @return If \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}, returns
 #'   the updated object with a \code{normCounts} assay added. Otherwise
 #'   returns the transformed counts matrix.
 #' @examples
@@ -1331,10 +1331,10 @@ recoRdseq.transform <- function(recordseq_data,
 #' Differential abundance analysis for Record-seq data
 #'
 #' Performs differential abundance analysis on the \code{genomeCounts} assay
-#' of the input \linkS4class{SummarizedExperiment} using one or more methods.
+#' of the input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} using one or more methods.
 #' Results are stored in both \code{rowData} and \code{S4Vectors::metadata()}.
 #'
-#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing a
+#' @param recordseq_data A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing a
 #'   \code{genomeCounts} assay and sample metadata in \code{colData}.
 #' @param model_design A formula string beginning with \code{"~"} specifying
 #'   the model design (e.g. \code{"~group"}). When omitted, the first
@@ -1358,7 +1358,7 @@ recoRdseq.transform <- function(recordseq_data,
 #'   shrinkage when available for DESeq2 Wald contrasts (default: \code{TRUE}).
 #' @param edger_coefficient Optional coefficient specification passed to
 #'   \code{edgeR::glmQLFTest}. May be a numeric index or coefficient name.
-#' @return The input \linkS4class{SummarizedExperiment} with DE results appended
+#' @return The input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE results appended
 #'   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
 #'   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
 #' @examples
@@ -1461,25 +1461,25 @@ recoRdseq.DE <- function(recordseq_data,
 #'
 #' Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
 #' adjusted p-value threshold or top-\code{n} rank. For
-#' \linkS4class{SummarizedExperiment} input, the default behavior is to combine
+#' \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} input, the default behavior is to combine
 #' DEG sets across all available methods by intersection.
 #'
 #' @param de_input Either:
 #'   \itemize{
 #'     \item a \code{data.frame} of DE results (must contain a \code{padj}
 #'       or \code{p.adj} column), or
-#'     \item a \linkS4class{SummarizedExperiment} returned by
+#'     \item a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} returned by
 #'       \code{\link{recoRdseq.DE}}.
 #'   }
-#'   When a \linkS4class{SummarizedExperiment} is provided, results are pulled
+#'   When a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} is provided, results are pulled
 #'   automatically from \code{rowData}/\code{metadata}.
 #' @param de_methods Character vector of DE methods to use when
-#'   \code{de_input} is a \linkS4class{SummarizedExperiment}:
+#'   \code{de_input} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}:
 #'   \code{"DESeq2"}, \code{"edgeR"}, \code{"wilcoxon"}, or \code{"all"}.
 #'   \code{NULL} (default) uses all methods present in the object.
 #'   Ignored when \code{de_input} is a \code{data.frame}.
 #' @param combine_methods How to combine DEG sets across methods when
-#'   \code{de_input} is a \linkS4class{SummarizedExperiment} and multiple
+#'   \code{de_input} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} and multiple
 #'   methods are used: \code{"intersect"} (default) or \code{"union"}.
 #' @param max_adjusted_p_value Maximum adjusted p-value threshold (default:
 #'   0.05). Ignored when \code{top_n} is provided.
@@ -1651,7 +1651,7 @@ recoRdseq.filterDEG <- function(de_input,
 #'
 #' @param deg_list DEG input to save. One of:
 #'   \itemize{
-#'     \item a \linkS4class{SummarizedExperiment} containing DE results (default:
+#'     \item a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing DE results (default:
 #'       exports the full DE table for \code{de_method} and adds a DEG flag),
 #'     \item a character vector or one-column \code{data.frame} of genes
 #'       (typically from \code{\link{recoRdseq.filterDEG}}), exported as a
@@ -1659,7 +1659,7 @@ recoRdseq.filterDEG <- function(de_input,
 #'   }
 #' @param output_file Output file path.
 #' @param file_format Output format: \code{"csv"} (default) or \code{"txt"}.
-#' @param recordseq_data Optional \linkS4class{SummarizedExperiment} with DE
+#' @param recordseq_data Optional \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE
 #'   results. When provided with a gene list in \code{deg_list}, exports the
 #'   full DE table (from \code{de_method}) plus a DEG flag column marking genes
 #'   present in \code{deg_list}.
@@ -2148,7 +2148,7 @@ recoRdseq.savePlots <- function(plot_objects,
 #' points), feature-level boxplots, PCA, UMAP, clustered heatmaps, and
 #' volcano plots.
 #'
-#' @param recordseq_data A \linkS4class{SummarizedExperiment} containing assays and
+#' @param recordseq_data A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing assays and
 #'   sample metadata.
 #' @param plot_types Character vector specifying which plot types to generate.
 #'   Any combination of \code{"bar"}, \code{"pca"}, \code{"umap"},

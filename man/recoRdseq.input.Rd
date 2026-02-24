@@ -24,12 +24,12 @@ directory that contains a metadata file.}
 \item{plasmid_counts}{Optional path to a plasmid counts file.}
 }
 \value{
-A \linkS4class{SummarizedExperiment} containing genome counts as
+A \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} containing genome counts as
   assays and metadata as \code{colData}.
 }
 \description{
 Reads genome counts, metadata, and optionally summary statistics and plasmid
-counts, returning a \linkS4class{SummarizedExperiment} with \code{genomeCounts}
+counts, returning a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with \code{genomeCounts}
 as the primary assay. Plasmid counts are stored in \code{metadata()} and
 added as a second assay only when their feature rows match those of
 \code{genomeCounts}.

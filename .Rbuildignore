@@ -3,3 +3,6 @@
 ^LICENSE\.md$
 ^Rplots\.pdf$
 ^\.github$
+^recoRdseq\.BiocCheck$
+^recoRdseq\.Rcheck$
+^\.Rcheck$

@@ -22,6 +22,11 @@ jobs:
         run: |
           Rscript -e 'BiocManager::install(c("BiocCheck", "DESeq2", "edgeR", "pheatmap", "umap", "apeglm", "ggrepel", "BiocStyle", "SummarizedExperiment", "S4Vectors", "matrixStats"), ask = FALSE, update = FALSE)'
 
+      - name: Install system dependency (qpdf)
+        run: |
+          apt-get update
+          apt-get install -y qpdf
+
       - name: Run BiocCheck
         run: |
           Rscript -e 'BiocCheck::BiocCheck(".", quitWithStatus = TRUE)'

@@ -16,7 +16,7 @@ Package metadata:
 
 - Version: `2.0.0`
 - Author: Tanmay Tanna ([ORCID: 0000-0002-1150-0188](https://orcid.org/0000-0002-1150-0188))
-- Repository: available from the maintainer
+- Repository: [plattlab/recoRdseq](https://github.com/plattlab/recoRdseq)
 
 ## Table of Contents
 
@@ -71,6 +71,20 @@ remotes::install_local("/path/to/recoRdseq")
 
 `recoRdseq` uses a `SummarizedExperiment` as the central container.
 
+Key assays and stored results:
+
+- assays:
+  - `genomeCounts`: raw genome/spacer counts (required)
+  - `normCounts`: normalized/transformed counts (added by `recoRdseq.transform()`)
+  - `plasmidCounts`: optional (added by `recoRdseq.input()` when provided; also stored in
+    `S4Vectors::metadata(rec)$plasmidCounts`, and added as an assay only when its feature rows match `genomeCounts`)
+- preprocessing/QC decisions are stored in `S4Vectors::metadata(rec)` (for example `outliers`,
+  `outlier_group_by`, and `outlier_detection`)
+- DE result tables are stored in `S4Vectors::metadata(rec)` (always) and in `rowData(rec)` when possible under:
+  - `DESeq2_results`
+  - `edgeR_results`
+  - `wilcoxon_results`
+
 Expected inputs:
 
 - Genome counts matrix (`genomeCounts.txt` style):
@@ -82,7 +96,15 @@ Expected inputs:
   - row names must match sample column names in counts
 - Optional:
   - sample summary statistics
-  - plasmid counts
+  - plasmid counts (needed for `method = "rtcas1"` / `"cas2"` normalization)
+
+`recoRdseq.input()` accepts either explicit file paths or an input directory. When given a directory it
+auto-discovers standard filenames including:
+
+- genome counts: `genomeCounts.txt`, `genomeCounts.tsv`, `genome_counts.txt`, `genome_counts.tsv`
+- metadata: `metaData.txt`, `metadata.txt`, `meta_data.txt`
+- summary stats: `summaryStats.txt`, `summary_stats.txt` (optional)
+- plasmid counts: `plasmidCounts.txt`, `plasmidCounts.tsv`, `plasmid_counts.txt`, `plasmid_counts.tsv` (optional)
 
 Create the object:
 
@@ -131,6 +153,9 @@ rec_de <- recoRdseq.DE(
   compare_by = group_col,
   deseq2_test = "Wald"
 )
+
+# Inspect per-method result tables
+head(S4Vectors::metadata(rec_de)$wilcoxon_results)
 
 # 5) DEG filtering (default combine: intersection)
 deg <- recoRdseq.filterDEG(
@@ -391,9 +416,22 @@ log2FC_g =
 ```
 
 with default pseudocount `c = 0.5`.
+Here, `G1` is the first group level and `G2` is the second group level (in the order they appear in `colData`);
+positive values indicate higher median normalized counts in `G2`.
 
-Output table includes `log2FoldChange`, `p.value.raw_wilcox`, `p.value`,
+Output table includes `log2FoldChange`, `p.value.raw_wilcox` (standard `wilcox.test()` p-value on the
+rank-transformed data), `p.value` (permutation-calibrated p-value),
 `padj`, `excluded`, and `exclude_reason`, and is sorted by increasing `padj`.
+
+Permutation calibration mode depends on sample size: when the number of unique labelings is small enough,
+the implementation enumerates all possibilities exactly; otherwise it samples shared-label permutations.
+This can be inspected via attributes on the Wilcoxon results table, for example:
+
+```r
+wilcoxon_results <- S4Vectors::metadata(rec_de)$wilcoxon_results
+attr(wilcoxon_results, "wilcoxon_permutation_mode")
+attr(wilcoxon_results, "wilcoxon_permutations_used")
+```
 
 ### Recommended DE decision workflow
 
@@ -441,7 +479,20 @@ Dedicated functions:
 
 Unified wrapper:
 
-- `recoRdseq.plot()` with `plot_types` (including volcano support)
+- `recoRdseq.plot()` with `plot_types` (`"bar"`, `"pca"`, `"umap"`, `"feature_bar"`, `"heatmap"`, `"volcano"`)
+
+Example (including a Wilcoxon volcano plot):
+
+```r
+group_col <- colnames(as.data.frame(SummarizedExperiment::colData(rec_de)))[1]
+plots <- recoRdseq.plot(
+  rec_de,
+  plot_types = c("bar", "pca", "umap", "heatmap", "volcano"),
+  color_by = group_col,
+  volcano_de_method = "wilcoxon"
+)
+plots$volcano
+```
 
 ## DEG Filtering and Export
 

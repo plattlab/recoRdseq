@@ -209,6 +209,18 @@ test_that("recoRdseq.transform tmm adds normCounts assay", {
   expect_true("normCounts" %in% assayNames(rec_t))
 })
 
+test_that("recoRdseq.transform defaults to rlog", {
+  skip_if_not_installed("DESeq2")
+  rec <- make_synthetic_rec()
+  rec_default <- recoRdseq.transform(rec, normalize_by = "condition")
+  rec_rlog <- recoRdseq.transform(rec, method = "rlog", normalize_by = "condition")
+  expect_equal(
+    as.matrix(assay(rec_default, "normCounts")),
+    as.matrix(assay(rec_rlog, "normCounts")),
+    tolerance = 1e-12
+  )
+})
+
 test_that("recoRdseq.transform rejects unknown method", {
   rec    <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
@@ -276,6 +288,287 @@ test_that("recoRdseq.DE supports edgeR coefficient selection", {
   expect_true("padj" %in% colnames(res))
 })
 
+test_that("recoRdseq.DE result tables are sorted by padj", {
+  skip_if_not_installed("DESeq2")
+  skip_if_not_installed("edgeR")
+  rec <- make_synthetic_rec()
+  rec_de <- recoRdseq.DE(
+    rec,
+    model_design = "~condition",
+    de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 0,
+    wilcoxon_n_permutations = 100,
+    wilcoxon_permutation_seed = 1
+  )
+
+  check_sorted_padj <- function(df) {
+    expect_true("padj" %in% colnames(df))
+    padj <- df$padj
+    if (any(!is.na(padj))) {
+      finite <- padj[!is.na(padj)]
+      expect_true(all(diff(finite) >= -1e-12))
+    }
+    if (any(is.na(padj))) {
+      first_na <- which(is.na(padj))[1]
+      expect_true(all(is.na(padj[first_na:length(padj)])))
+    }
+  }
+
+  check_sorted_padj(S4Vectors::metadata(rec_de)$DESeq2_results)
+  check_sorted_padj(S4Vectors::metadata(rec_de)$edgeR_results)
+  check_sorted_padj(S4Vectors::metadata(rec_de)$wilcoxon_results)
+})
+
+test_that("recoRdseq.DE wilcoxon excludes exclusive sparse zeros by non-sparse median rank", {
+  counts <- matrix(
+    c(
+      10, 10, 10, 10,
+      0, 0, 1, 1,
+      0, 0, 9, 9,
+      0, 0, 0, 0,
+      0, 0, 2, 2,
+      0, 0, 7, 7,
+      5, 8, 6, 9
+    ),
+    nrow = 7,
+    byrow = TRUE
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- c("A1", "A2", "B1", "B2")
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = c("A", "A", "B", "B"),
+      row.names = colnames(counts)
+    )
+  )
+
+  rec_de <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 50
+  )
+  res <- S4Vectors::metadata(rec_de)$wilcoxon_results
+  excluded <- stats::setNames(res$excluded, res$geneID)
+  reasons <- stats::setNames(res$exclude_reason, res$geneID)
+
+  expect_true(excluded[["g2"]])
+  expect_false(excluded[["g3"]])
+  expect_true(excluded[["g5"]])
+  expect_false(excluded[["g6"]])
+  expect_true(excluded[["g4"]])
+  expect_equal(reasons[["g4"]], "all_zero_both_groups")
+  expect_match(reasons[["g2"]], "median_rank_p50$")
+})
+
+test_that("recoRdseq.DE wilcoxon normalization depends on post-exclusion gene set", {
+  counts <- matrix(
+    c(
+      10, 10, 10, 10,
+      0, 0, 1, 1,
+      0, 0, 9, 9,
+      0, 0, 0, 0,
+      0, 0, 2, 2,
+      0, 0, 7, 7,
+      5, 8, 6, 9
+    ),
+    nrow = 7,
+    byrow = TRUE
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- c("A1", "A2", "B1", "B2")
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = c("A", "A", "B", "B"),
+      row.names = colnames(counts)
+    )
+  )
+
+  rec_de_low <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 0
+  )
+  rec_de_high <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 100
+  )
+
+  res_low <- S4Vectors::metadata(rec_de_low)$wilcoxon_results
+  res_high <- S4Vectors::metadata(rec_de_high)$wilcoxon_results
+  lfc_low <- res_low$log2FoldChange[res_low$geneID == "g1"]
+  lfc_high <- res_high$log2FoldChange[res_high$geneID == "g1"]
+
+  expect_true(abs(lfc_low - lfc_high) > 1e-8)
+})
+
+test_that("recoRdseq.DE wilcoxon rescues top-rank exclusive sparse zeros unless sparse detection is too shallow", {
+  counts_high_detection <- matrix(
+    c(
+      0, 0, 90, 88,
+      6, 6, 100, 99,
+      5, 5, 50, 52,
+      4, 4, 40, 38,
+      3, 3, 30, 32,
+      2, 2, 20, 19,
+      1, 0, 10, 9,
+      0, 1, 5, 5,
+      0, 0, 2, 2,
+      0, 0, 1, 1
+    ),
+    nrow = 10,
+    byrow = TRUE
+  )
+  counts_low_detection <- matrix(
+    c(
+      0, 0, 90, 88,
+      6, 6, 100, 99,
+      5, 5, 50, 52,
+      0, 0, 40, 38,
+      0, 0, 30, 32,
+      0, 0, 20, 19,
+      0, 0, 10, 9,
+      0, 0, 5, 5,
+      0, 0, 2, 2,
+      0, 0, 1, 1
+    ),
+    nrow = 10,
+    byrow = TRUE
+  )
+
+  rownames(counts_high_detection) <- paste0("g", seq_len(nrow(counts_high_detection)))
+  colnames(counts_high_detection) <- c("A1", "A2", "B1", "B2")
+  rownames(counts_low_detection) <- paste0("g", seq_len(nrow(counts_low_detection)))
+  colnames(counts_low_detection) <- c("A1", "A2", "B1", "B2")
+
+  make_rec <- function(counts) {
+    SummarizedExperiment(
+      assays = list(genomeCounts = counts),
+      colData = S4Vectors::DataFrame(
+        condition = c("A", "A", "B", "B"),
+        row.names = colnames(counts)
+      )
+    )
+  }
+
+  rec_high <- recoRdseq.DE(
+    make_rec(counts_high_detection),
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 95
+  )
+  rec_low <- recoRdseq.DE(
+    make_rec(counts_low_detection),
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 95
+  )
+
+  res_high <- S4Vectors::metadata(rec_high)$wilcoxon_results
+  res_low <- S4Vectors::metadata(rec_low)$wilcoxon_results
+  excluded_high <- stats::setNames(res_high$excluded, res_high$geneID)
+  excluded_low <- stats::setNames(res_low$excluded, res_low$geneID)
+  reasons_low <- stats::setNames(res_low$exclude_reason, res_low$geneID)
+
+  expect_false(excluded_high[["g1"]])
+  expect_true(excluded_low[["g1"]])
+  expect_match(reasons_low[["g1"]], "sparse_detection_le20_p95$")
+})
+
+test_that("recoRdseq.DE wilcoxon permutation calibration is reproducible", {
+  counts <- matrix(
+    c(
+      10, 11, 12, 1, 1, 1,
+      0, 0, 2, 5, 6, 7,
+      4, 4, 5, 4, 4, 5,
+      20, 21, 19, 10, 9, 11,
+      1, 2, 1, 8, 7, 9,
+      6, 7, 8, 6, 7, 8
+    ),
+    nrow = 6,
+    byrow = TRUE
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- c("A1", "A2", "A3", "B1", "B2", "B3")
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = c("A", "A", "A", "B", "B", "B"),
+      row.names = colnames(counts)
+    )
+  )
+
+  rec_de_1 <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 0,
+    wilcoxon_n_permutations = 100,
+    wilcoxon_permutation_seed = 7
+  )
+  rec_de_2 <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 0,
+    wilcoxon_n_permutations = 100,
+    wilcoxon_permutation_seed = 7
+  )
+
+  res_1 <- S4Vectors::metadata(rec_de_1)$wilcoxon_results
+  res_2 <- S4Vectors::metadata(rec_de_2)$wilcoxon_results
+  tested <- !res_1$excluded
+  expect_equal(res_1$p.value[tested], res_2$p.value[tested], tolerance = 1e-12)
+  expect_true(all(is.finite(res_1$p.value[tested])))
+  expect_true(attr(res_1, "wilcoxon_permutations_used") > 0)
+})
+
+test_that("recoRdseq.DE wilcoxon reports calibrated and raw p-values", {
+  counts <- matrix(
+    c(
+      10, 11, 12, 1, 1, 1,
+      0, 0, 2, 5, 6, 7,
+      4, 4, 5, 4, 4, 5,
+      20, 21, 19, 10, 9, 11,
+      1, 2, 1, 8, 7, 9,
+      6, 7, 8, 6, 7, 8
+    ),
+    nrow = 6,
+    byrow = TRUE
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- c("A1", "A2", "A3", "B1", "B2", "B3")
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = c("A", "A", "A", "B", "B", "B"),
+      row.names = colnames(counts)
+    )
+  )
+
+  rec_de <- recoRdseq.DE(
+    rec,
+    de_methods = "wilcoxon",
+    compare_by = "condition",
+    wilcoxon_exclude_percentile = 0,
+    wilcoxon_n_permutations = 100,
+    wilcoxon_permutation_seed = 7
+  )
+  res <- S4Vectors::metadata(rec_de)$wilcoxon_results
+  tested <- !res$excluded
+
+  expect_true(any(is.finite(res$p.value[tested])))
+  expect_true(any(is.finite(res$p.value.raw_wilcox[tested])))
+  expect_true(attr(res, "wilcoxon_permutations_used") > 0)
+  expect_true(attr(res, "wilcoxon_permutations_requested") == 100)
+})
+
 # ── recoRdseq.filterDEG ───────────────────────────────────────────────────────
 test_that("recoRdseq.filterDEG filters by max_adjusted_p_value correctly", {
   fake_de <- data.frame(
@@ -297,6 +590,38 @@ test_that("recoRdseq.filterDEG top_n overrides max_adjusted_p_value filter", {
   expect_length(top2, 2)
   # Best two by padj order: geneC (0.001), geneA (0.01)
   expect_equal(top2[1], "geneC")
+})
+
+test_that("recoRdseq.filterDEG supports absolute log-fold-change filtering", {
+  fake_de <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj = c(0.01, 0.01, 0.01),
+    log2FoldChange = c(1.2, 0.8, -1.5),
+    stringsAsFactors = FALSE
+  )
+  sig <- recoRdseq.filterDEG(
+    fake_de,
+    max_adjusted_p_value = 0.05,
+    min_abs_log2_fold_change = 1
+  )
+  expect_setequal(sig, c("geneA", "geneC"))
+})
+
+test_that("recoRdseq.filterDEG uses logFC column for edgeR-style outputs", {
+  rec <- make_synthetic_rec()
+  S4Vectors::metadata(rec)$edgeR_results <- data.frame(
+    geneID = c("geneA", "geneB", "geneC"),
+    padj = c(0.01, 0.01, 0.01),
+    logFC = c(1.1, 0.7, -1.3),
+    stringsAsFactors = FALSE
+  )
+  sig <- recoRdseq.filterDEG(
+    rec,
+    de_methods = "edgeR",
+    max_adjusted_p_value = 0.05,
+    min_abs_log2_fold_change = 1
+  )
+  expect_setequal(sig, c("geneA", "geneC"))
 })
 
 test_that("recoRdseq.filterDEG stops on missing padj column", {
@@ -322,6 +647,10 @@ test_that("recoRdseq.filterDEG validates max_adjusted_p_value and top_n inputs",
     "between 0 and 1"
   )
   expect_error(recoRdseq.filterDEG(fake_de, top_n = 0), "positive integer")
+  expect_error(
+    recoRdseq.filterDEG(fake_de, min_abs_log2_fold_change = -1),
+    "non-negative numeric value"
+  )
 })
 
 test_that("recoRdseq.filterDEG accepts SummarizedExperiment input directly", {

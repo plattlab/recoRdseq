@@ -9,7 +9,9 @@ recoRdseq.DE(
   model_design = NULL,
   de_methods = c("DESeq2", "edgeR", "wilcoxon"),
   use_independent_filtering = TRUE,
-  wilcoxon_exclude_percentile = 50,
+  wilcoxon_exclude_percentile = 75,
+  wilcoxon_n_permutations = 1000,
+  wilcoxon_permutation_seed = 1,
   compare_by = NULL,
   deseq2_test = c("Wald", "LRT"),
   lrt_reduced_model = ~1,
@@ -33,8 +35,20 @@ be supplied.}
 DESeq2 results (default: \code{TRUE}).}
 
 \item{wilcoxon_exclude_percentile}{Numeric (0–100); for the Wilcoxon test,
-genes whose median expression in the non-sparse group falls below this
-percentile are excluded (default: 50).}
+genes that are all-zero in the globally sparse group are excluded when
+their median within-sample percentile rank in the non-sparse group is at
+or below this value divided by 100 (default: 75). The higher default is a
+conservative choice that prioritizes robust true-hit calls in sparse data.
+Genes in the top 15\% median-rank band of the non-sparse group are retained
+as enrichment candidates unless sparse-group detection is extremely shallow
+(\eqn{\le}20\% non-zero entries).}
+
+\item{wilcoxon_n_permutations}{Integer; number of shared label permutations
+used for permutation calibration (default: 1000). If the
+number of unique labelings is smaller, exact enumeration is used.}
+
+\item{wilcoxon_permutation_seed}{Optional integer seed for reproducible
+shared-label permutations (default: 1).}
 
 \item{compare_by}{Optional metadata column used as the primary grouping
 variable for DESeq2 contrasts and the Wilcoxon test. If \code{NULL}, the
@@ -56,6 +70,8 @@ shrinkage when available for DESeq2 Wald contrasts (default: \code{TRUE}).}
 The input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE results appended
   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
+  Result tables are sorted by adjusted p-value (\code{padj}) in ascending
+  order, with \code{NA} values placed last.
 }
 \description{
 Performs differential abundance analysis on the \code{genomeCounts} assay

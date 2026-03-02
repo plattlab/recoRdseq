@@ -1,5 +1,28 @@
 # News
 
+## recoRdseq (development)
+
+### Bug fixes and improvements
+
+* Wilcoxon DE (`de_methods = "wilcoxon"`) now applies sparse-group exclusion on
+  raw counts using median within-sample percentile ranks in the non-sparse
+  group, then estimates normalization factors on the non-excluded genes before
+  running tests.
+* `wilcoxon_exclude_percentile` now defaults to `75` (previously `50`) as a
+  conservative setting to prioritize robust true-hit discovery in sparse data.
+* Wilcoxon sparse-group exclusion now includes a high-rank rescue: genes that
+  are all-zero only in the sparse group are retained when they are in the top
+  15% median-rank band of the non-sparse group, except when sparse-group
+  detection is extremely shallow (<=20% non-zero entries).
+* Wilcoxon DE now uses a single post-normalization strategy:
+  within-sample ranks are scaled to \eqn{[0, 1]}, Wilcoxon is computed per
+  feature, and p-values are calibrated with shared-label permutation across
+  all genes for runtime efficiency.
+* `recoRdseq.transform()` now defaults to `method = "rlog"` (previously
+  `"vst"`). This is a conservative default for sparse-data normalization;
+  for larger datasets, `"vst"` may be preferable due to runtime. As with
+  DESeq2 `rlog`, transformed values can be negative.
+
 ## recoRdseq 2.0.0
 
 ### Breaking changes

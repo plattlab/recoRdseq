@@ -724,9 +724,13 @@ recoRdseq.preprocess <- function(recordseq_data,
 #'   \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} (metadata is taken
 #'   from \code{colData}).
 #' @param method Normalization/transformation method. One of
-#'   \code{"log2"}, \code{"rlog"}, \code{"vst"} (default),
+#'   \code{"log2"}, \code{"rlog"} (default), \code{"vst"},
 #'   \code{"sizeFactorNorm"}, \code{"tmm"}, \code{"thinCounts"},
-#'   \code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}.
+#'   \code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}. The
+#'   \code{"rlog"} default is often effective for sparse data but may be slower
+#'   for large datasets; \code{"vst"} is typically faster at scale.
+#'   \code{"rlog"} values can also be negative, which may be unsuitable for some
+#'   downstream methods expecting non-negative inputs.
 #' @param normalize_by Group factor to normalize by and to use for KS warning
 #'   comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
 #'   (default), the first metadata column is used when available.
@@ -743,7 +747,7 @@ recoRdseq.preprocess <- function(recordseq_data,
 #' @export
 recoRdseq.transform <- function(recordseq_data,
                                 sample_metadata = NULL,
-                                method = "vst",
+                                method = "rlog",
                                 normalize_by = NULL) {
   rec <- NULL
   if (inherits(recordseq_data, "SummarizedExperiment")) {
@@ -1178,8 +1182,10 @@ recoRdseq.transform <- function(recordseq_data,
 .wilcoxon_test <- function(data,
                            metadata,
                            group,
-                           exclude_percentile = 50,
-                           pseudocount = 0.5) {
+                           exclude_percentile = 75,
+                           pseudocount = 0.5,
+                           n_permutations = 1000,
+                           permutation_seed = 1L) {
   if (!is.data.frame(metadata) || !group %in% colnames(metadata)) {
     stop("Metadata must be a data frame with a valid group column.")
   }
@@ -1188,6 +1194,17 @@ recoRdseq.transform <- function(recordseq_data,
       exclude_percentile < 0 ||
       exclude_percentile > 100) {
     stop("exclude_percentile must be a single number between 0 and 100.")
+  }
+  if (!is.numeric(n_permutations) ||
+      length(n_permutations) != 1 ||
+      is.na(n_permutations) ||
+      n_permutations < 1) {
+    stop("n_permutations must be a single positive number.")
+  }
+  n_permutations <- as.integer(round(n_permutations))
+  if (!is.null(permutation_seed) &&
+      (!is.numeric(permutation_seed) || length(permutation_seed) != 1 || is.na(permutation_seed))) {
+    stop("permutation_seed must be NULL or a single numeric value.")
   }
 
   data <- .coerce_numeric_matrix(data, context = "genomeCounts")
@@ -1218,11 +1235,100 @@ recoRdseq.transform <- function(recordseq_data,
   group1_indices <- which(group_info == group_levels[1])
   group2_indices <- which(group_info == group_levels[2])
 
-  # Size-factor normalization (DESeq2), robust to zeros via 'poscounts'
+  # Exclusion criterion on raw counts: find the globally sparser group and
+  # exclude genes with all-zero counts in that group and low non-sparse median rank.
+  # A high-rank rescue keeps top-15%-rank genes in the non-sparse group unless
+  # sparse-group detection is extremely shallow (<=20% non-zero entries).
+  zero_frac1 <- mean(data[, group1_indices, drop = FALSE] == 0)
+  zero_frac2 <- mean(data[, group2_indices, drop = FALSE] == 0)
+  sparse_group <- if (zero_frac1 > zero_frac2) {
+    group_levels[1]
+  } else if (zero_frac2 > zero_frac1) {
+    group_levels[2]
+  } else {
+    NA_character_
+  }
+
+  all_zero_g1 <- rowSums(data[, group1_indices, drop = FALSE] == 0) == length(group1_indices)
+  all_zero_g2 <- rowSums(data[, group2_indices, drop = FALSE] == 0) == length(group2_indices)
+  all_zero_both <- all_zero_g1 & all_zero_g2
+
+  exclude <- all_zero_both
+  exclude_reason <- rep(NA_character_, nrow(data))
+  exclude_reason[all_zero_both] <- "all_zero_both_groups"
+  sparse_detection_fraction <- NA_real_
+  high_rank_rescue_threshold <- 0.85
+  sparse_detection_min_for_rescue <- 0.20
+
+  if (!is.na(sparse_group)) {
+    if (sparse_group == group_levels[1]) {
+      all_zero_sparse <- all_zero_g1
+      all_zero_other <- all_zero_g2
+      non_sparse_indices <- group2_indices
+      sparse_detection_fraction <- 1 - zero_frac1
+    } else {
+      all_zero_sparse <- all_zero_g2
+      all_zero_other <- all_zero_g1
+      non_sparse_indices <- group1_indices
+      sparse_detection_fraction <- 1 - zero_frac2
+    }
+
+    exclusive_zero_sparse <- all_zero_sparse & !all_zero_other
+    gene_ranks <- matrixStats::colRanks(
+      as.matrix(data),
+      ties.method = "average",
+      preserveShape = TRUE
+    )
+    if (nrow(gene_ranks) > 1) {
+      gene_rank_percentiles <- (gene_ranks - 1) / (nrow(gene_ranks) - 1)
+    } else {
+      gene_rank_percentiles <- matrix(
+        1,
+        nrow = 1,
+        ncol = ncol(gene_ranks),
+        dimnames = dimnames(gene_ranks)
+      )
+    }
+    other_rank_medians <- matrixStats::rowMedians(
+      as.matrix(gene_rank_percentiles[, non_sparse_indices, drop = FALSE])
+    )
+    rank_threshold <- exclude_percentile / 100
+    high_rank_non_sparse <- other_rank_medians >= high_rank_rescue_threshold
+    allow_high_rank_rescue <- sparse_detection_fraction > sparse_detection_min_for_rescue
+    rescue_high_rank <- exclusive_zero_sparse & high_rank_non_sparse & allow_high_rank_rescue
+    exclude_sparse_threshold <- exclusive_zero_sparse &
+      (other_rank_medians <= rank_threshold) &
+      !rescue_high_rank
+    exclude <- exclude | exclude_sparse_threshold
+    exclude_sparse_high_no_rescue <- exclusive_zero_sparse &
+      high_rank_non_sparse &
+      !allow_high_rank_rescue &
+      (other_rank_medians <= rank_threshold)
+    exclude_sparse_low <- exclude_sparse_threshold & !exclude_sparse_high_no_rescue
+    exclude_reason[exclude_sparse_low & is.na(exclude_reason)] <-
+      paste0("exclusive_zero_in_sparse_group_low_other_median_rank_p", exclude_percentile)
+    exclude_reason[exclude_sparse_high_no_rescue & is.na(exclude_reason)] <-
+      paste0(
+        "exclusive_zero_in_sparse_group_high_other_rank_but_sparse_detection_le",
+        as.integer(100 * sparse_detection_min_for_rescue),
+        "_p",
+        exclude_percentile
+      )
+  }
+
+  # Size-factor normalization (DESeq2), estimated after exclusion.
+  genes_for_normalization <- which(!exclude)
+  if (length(genes_for_normalization) == 0) {
+    warning(
+      "All genes met Wilcoxon exclusion criteria; estimating normalization factors using all genes."
+    )
+    genes_for_normalization <- seq_len(nrow(data))
+  }
+
   norm_counts <- NULL
   tryCatch(
     {
-      counts_int <- round(data)
+      counts_int <- round(data[genes_for_normalization, , drop = FALSE])
       storage.mode(counts_int) <- "integer"
       dds <- DESeq2::DESeqDataSetFromMatrix(
         countData = counts_int,
@@ -1230,7 +1336,11 @@ recoRdseq.transform <- function(recordseq_data,
         design = ~ 1
       )
       dds <- DESeq2::estimateSizeFactors(dds, type = "poscounts")
-      norm_counts <- DESeq2::counts(dds, normalized = TRUE)
+      size_factors <- DESeq2::sizeFactors(dds)
+      if (any(!is.finite(size_factors)) || any(size_factors <= 0)) {
+        stop("Invalid size factors estimated for Wilcoxon normalization.")
+      }
+      norm_counts <- sweep(data, 2, size_factors, "/")
     },
     error = function(e) {
       warning(
@@ -1240,9 +1350,12 @@ recoRdseq.transform <- function(recordseq_data,
     }
   )
   if (is.null(norm_counts)) {
-    lib_sizes <- colSums(data)
-    lib_sizes[lib_sizes == 0] <- 1
+    lib_sizes <- colSums(data[genes_for_normalization, , drop = FALSE])
+    lib_sizes[!is.finite(lib_sizes) | lib_sizes <= 0] <- 1
     scale_factor <- stats::median(lib_sizes)
+    if (!is.finite(scale_factor) || scale_factor <= 0) {
+      scale_factor <- 1
+    }
     norm_counts <- sweep(data, 2, lib_sizes, "/") * scale_factor
   }
 
@@ -1250,58 +1363,100 @@ recoRdseq.transform <- function(recordseq_data,
   median_group2 <- matrixStats::rowMedians(as.matrix(norm_counts[, group2_indices, drop = FALSE]))
   log2_fold_change <- log2(median_group2 + pseudocount) - log2(median_group1 + pseudocount)
 
-  # Exclusion criterion (as described): find the globally sparser group and
-  # exclude genes with all-zero counts in that group and low median in the other.
-  zero_frac1 <- mean(norm_counts[, group1_indices, drop = FALSE] == 0)
-  zero_frac2 <- mean(norm_counts[, group2_indices, drop = FALSE] == 0)
-  sparse_group <- if (zero_frac1 > zero_frac2) {
-    group_levels[1]
-  } else if (zero_frac2 > zero_frac1) {
-    group_levels[2]
-  } else {
-    NA_character_
-  }
+  p_values <- rep(NA_real_, nrow(norm_counts))
+  p_wilcox_raw <- rep(NA_real_, nrow(norm_counts))
+  permutation_mode <- NA_character_
+  permutations_used <- NA_integer_
+  tested <- which(!exclude)
 
-  all_zero_g1 <- rowSums(norm_counts[, group1_indices, drop = FALSE] == 0) == length(group1_indices)
-  all_zero_g2 <- rowSums(norm_counts[, group2_indices, drop = FALSE] == 0) == length(group2_indices)
-  all_zero_both <- all_zero_g1 & all_zero_g2
+  if (length(tested) > 0) {
+    # Single Wilcoxon strategy:
+    # 1) within-sample rank transform of normalized counts to [0, 1]
+    # 2) Wilcoxon rank-sum statistic per feature
+    # 3) shared-label permutation calibration reused across all features
+    transformed <- matrix(
+      0,
+      nrow = nrow(norm_counts),
+      ncol = ncol(norm_counts),
+      dimnames = dimnames(norm_counts)
+    )
+    for (j in seq_len(ncol(norm_counts))) {
+      ranks_j <- rank(norm_counts[, j], ties.method = "average")
+      rank_min <- min(ranks_j)
+      rank_max <- max(ranks_j)
+      if (rank_max > rank_min) {
+        transformed[, j] <- (ranks_j - rank_min) / (rank_max - rank_min)
+      } else {
+        transformed[, j] <- 0
+      }
+    }
+    transformed[transformed < 0] <- 0
+    transformed[transformed > 1] <- 1
 
-  exclude <- all_zero_both
-  exclude_reason <- rep(NA_character_, nrow(norm_counts))
-  exclude_reason[all_zero_both] <- "all_zero_both_groups"
+    n_samples <- ncol(transformed)
+    n_group2 <- length(group2_indices)
+    obs_group2 <- sort(group2_indices)
 
-  if (!is.na(sparse_group)) {
-    if (sparse_group == group_levels[1]) {
-      all_zero_sparse <- all_zero_g1
-      all_zero_other <- all_zero_g2
-      other_medians <- median_group2
+    rank_mat <- matrixStats::rowRanks(
+      as.matrix(transformed[tested, , drop = FALSE]),
+      ties.method = "average",
+      preserveShape = TRUE
+    )
+    obs_w <- rowSums(rank_mat[, group2_indices, drop = FALSE])
+    mu_w <- n_group2 * (n_samples + 1) / 2
+    obs_dev <- abs(obs_w - mu_w)
+
+    total_labelings <- suppressWarnings(choose(n_samples, n_group2))
+    use_exact <- is.finite(total_labelings) && (total_labelings <= (n_permutations + 1))
+
+    if (use_exact) {
+      permutation_mode <- "exact"
+      all_group2_sets <- utils::combn(n_samples, n_group2)
+      keep_cols <- apply(all_group2_sets, 2, function(idx) {
+        !identical(as.integer(idx), obs_group2)
+      })
+      perm_group2 <- all_group2_sets[, keep_cols, drop = FALSE]
     } else {
-      all_zero_sparse <- all_zero_g2
-      all_zero_other <- all_zero_g1
-      other_medians <- median_group1
+      permutation_mode <- "sampled"
+      if (!is.null(permutation_seed)) {
+        set.seed(as.integer(permutation_seed))
+      }
+      perm_group2 <- replicate(
+        n_permutations,
+        sort(sample.int(n_samples, size = n_group2, replace = FALSE))
+      )
+      if (is.null(dim(perm_group2))) {
+        perm_group2 <- matrix(perm_group2, nrow = n_group2, ncol = 1)
+      }
+      keep_cols <- apply(perm_group2, 2, function(idx) {
+        !identical(as.integer(idx), obs_group2)
+      })
+      perm_group2 <- perm_group2[, keep_cols, drop = FALSE]
     }
 
-    exclusive_zero_sparse <- all_zero_sparse & !all_zero_other
-    other_threshold <- stats::quantile(
-      other_medians,
-      probs = exclude_percentile / 100,
-      na.rm = TRUE,
-      names = FALSE
-    )
-    exclude_sparse_low <- exclusive_zero_sparse & (other_medians <= other_threshold)
-    exclude <- exclude | exclude_sparse_low
-    exclude_reason[exclude_sparse_low & is.na(exclude_reason)] <-
-      paste0("exclusive_zero_in_sparse_group_low_other_median_p", exclude_percentile)
-  }
+    permutations_used <- ncol(perm_group2)
+    if (permutations_used > 0) {
+      perm_indicator <- matrix(0, nrow = n_samples, ncol = permutations_used)
+      for (b in seq_len(permutations_used)) {
+        perm_indicator[perm_group2[, b], b] <- 1
+      }
+      perm_w <- rank_mat %*% perm_indicator
+      tol <- sqrt(.Machine$double.eps)
+      extreme_counts <- rowSums(abs(perm_w - mu_w) >= (obs_dev - tol))
+      p_values[tested] <- (extreme_counts + 1) / (permutations_used + 1)
+    } else {
+      p_values[tested] <- 1
+    }
 
-  p_values <- rep(NA_real_, nrow(norm_counts))
-  tested <- which(!exclude)
-  for (i in tested) {
-    x <- norm_counts[i, group1_indices]
-    y <- norm_counts[i, group2_indices]
-    p_values[i] <- suppressWarnings(
-      stats::wilcox.test(x, y, exact = FALSE)$p.value
-    )
+    for (i in tested) {
+      p_wilcox_raw[i] <- suppressWarnings(
+        stats::wilcox.test(
+          transformed[i, group1_indices],
+          transformed[i, group2_indices],
+          exact = FALSE
+        )$p.value
+      )
+    }
   }
 
   padj <- rep(NA_real_, length(p_values))
@@ -1312,18 +1467,30 @@ recoRdseq.transform <- function(recordseq_data,
   results_df <- data.frame(
     geneID = rownames(norm_counts),
     log2FoldChange = log2_fold_change,
+    p.value.raw_wilcox = p_wilcox_raw,
     p.value = p_values,
     padj = padj,
     excluded = exclude,
     exclude_reason = exclude_reason,
     stringsAsFactors = FALSE
   )
+  if ("padj" %in% colnames(results_df)) {
+    oe <- order(results_df$padj, na.last = TRUE)
+    results_df <- results_df[oe, , drop = FALSE]
+  }
   attr(results_df, "sparse_group") <- sparse_group
   attr(results_df, "sparse_group_zero_fraction") <- c(
     stats::setNames(zero_frac1, group_levels[1]),
     stats::setNames(zero_frac2, group_levels[2])
   )
+  attr(results_df, "sparse_group_detection_fraction") <- sparse_detection_fraction
   attr(results_df, "exclude_percentile") <- exclude_percentile
+  attr(results_df, "high_rank_rescue_percentile") <- 100 * high_rank_rescue_threshold
+  attr(results_df, "high_rank_rescue_min_sparse_detection") <- sparse_detection_min_for_rescue
+  attr(results_df, "wilcoxon_permutation_mode") <- permutation_mode
+  attr(results_df, "wilcoxon_permutations_requested") <- n_permutations
+  attr(results_df, "wilcoxon_permutations_used") <- permutations_used
+  attr(results_df, "wilcoxon_permutation_seed") <- permutation_seed
 
   return(results_df)
 }
@@ -1345,8 +1512,18 @@ recoRdseq.transform <- function(recordseq_data,
 #' @param use_independent_filtering Logical; whether to use independent filtering in
 #'   DESeq2 results (default: \code{TRUE}).
 #' @param wilcoxon_exclude_percentile Numeric (0–100); for the Wilcoxon test,
-#'   genes whose median expression in the non-sparse group falls below this
-#'   percentile are excluded (default: 50).
+#'   genes that are all-zero in the globally sparse group are excluded when
+#'   their median within-sample percentile rank in the non-sparse group is at
+#'   or below this value divided by 100 (default: 75). Genes in the top 15\%
+#'   rank band of the non-sparse group are retained as enrichment candidates
+#'   unless the sparse group is extremely shallow (\eqn{\le}20\% detected).
+#'   The higher default is a conservative choice that prioritizes robust
+#'   true-hit calls in sparse data.
+#' @param wilcoxon_n_permutations Integer; number of shared label permutations
+#'   used for permutation calibration (default: 1000). If the
+#'   number of unique labelings is smaller, exact enumeration is used.
+#' @param wilcoxon_permutation_seed Optional integer seed for reproducible
+#'   shared-label permutations (default: 1).
 #' @param compare_by Optional metadata column used as the primary grouping
 #'   variable for DESeq2 contrasts and the Wilcoxon test. If \code{NULL}, the
 #'   first design variable with \eqn{\ge 2} groups is used.
@@ -1361,6 +1538,8 @@ recoRdseq.transform <- function(recordseq_data,
 #' @return The input \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} with DE results appended
 #'   to \code{rowData} and \code{S4Vectors::metadata()} under keys such as
 #'   \code{DESeq2_results}, \code{edgeR_results}, and \code{wilcoxon_results}.
+#'   Result tables are sorted by adjusted p-value (\code{padj}) in ascending
+#'   order, with \code{NA} values placed last.
 #' @examples
 #' input_dir <- system.file("extdata", package = "recoRdseq")
 #' rec <- recoRdseq.input(input_dir)
@@ -1374,13 +1553,28 @@ recoRdseq.DE <- function(recordseq_data,
                          model_design = NULL,
                          de_methods = c("DESeq2", "edgeR", "wilcoxon"),
                          use_independent_filtering = TRUE,
-                         wilcoxon_exclude_percentile = 50,
+                         wilcoxon_exclude_percentile = 75,
+                         wilcoxon_n_permutations = 1000,
+                         wilcoxon_permutation_seed = 1,
                          compare_by = NULL,
                          deseq2_test = c("Wald", "LRT"),
                          lrt_reduced_model = ~1,
                          shrink_log2_fold_change = TRUE,
                          edger_coefficient = NULL) {
   deseq2_test <- match.arg(deseq2_test)
+  if (!is.numeric(wilcoxon_n_permutations) ||
+      length(wilcoxon_n_permutations) != 1 ||
+      is.na(wilcoxon_n_permutations) ||
+      wilcoxon_n_permutations < 1) {
+    stop("wilcoxon_n_permutations must be a single positive number.")
+  }
+  wilcoxon_n_permutations <- as.integer(round(wilcoxon_n_permutations))
+  if (!is.null(wilcoxon_permutation_seed) &&
+      (!is.numeric(wilcoxon_permutation_seed) ||
+       length(wilcoxon_permutation_seed) != 1 ||
+       is.na(wilcoxon_permutation_seed))) {
+    stop("wilcoxon_permutation_seed must be NULL or a single numeric value.")
+  }
   if (!inherits(recordseq_data, "SummarizedExperiment")) {
     stop("recordseq_data must be a SummarizedExperiment")
   }
@@ -1448,7 +1642,9 @@ recoRdseq.DE <- function(recordseq_data,
         count_matrix,
         sample_metadata,
         group,
-        exclude_percentile = wilcoxon_exclude_percentile
+        exclude_percentile = wilcoxon_exclude_percentile,
+        n_permutations = wilcoxon_n_permutations,
+        permutation_seed = wilcoxon_permutation_seed
       )
       recordseq_data <- .store_de_results(recordseq_data, "wilcoxon", out.wilcox)
     }
@@ -1460,7 +1656,7 @@ recoRdseq.DE <- function(recordseq_data,
 #' Filter differentially expressed features
 #'
 #' Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
-#' adjusted p-value threshold or top-\code{n} rank. For
+#' adjusted p-value, absolute log-fold-change threshold, or top-\code{n} rank. For
 #' \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} input, the default behavior is to combine
 #' DEG sets across all available methods by intersection.
 #'
@@ -1483,6 +1679,10 @@ recoRdseq.DE <- function(recordseq_data,
 #'   methods are used: \code{"intersect"} (default) or \code{"union"}.
 #' @param max_adjusted_p_value Maximum adjusted p-value threshold (default:
 #'   0.05). Ignored when \code{top_n} is provided.
+#' @param min_abs_log2_fold_change Minimum absolute log-fold-change threshold
+#'   (default: 0). Applied to \code{log2FoldChange} when available (DESeq2 and
+#'   Wilcoxon outputs) and \code{logFC} for edgeR outputs. Ignored only when set
+#'   to 0.
 #' @param top_n Maximum number of top-ranked genes to return (sorted by adjusted
 #'   p-value). Overrides \code{max_adjusted_p_value} when supplied. Values larger than the number
 #'   of available rows are truncated safely.
@@ -1500,6 +1700,7 @@ recoRdseq.filterDEG <- function(de_input,
                                 de_methods = NULL,
                                 combine_methods = c("intersect", "union"),
                                 max_adjusted_p_value = 0.05,
+                                min_abs_log2_fold_change = 0,
                                 top_n = NULL,
                                 de_method = NULL) {
   combine_methods <- match.arg(combine_methods)
@@ -1517,8 +1718,14 @@ recoRdseq.filterDEG <- function(de_input,
     }
     top_n <- as.integer(top_n)
   }
+  if (!is.numeric(min_abs_log2_fold_change) ||
+      length(min_abs_log2_fold_change) != 1 ||
+      is.na(min_abs_log2_fold_change) ||
+      min_abs_log2_fold_change < 0) {
+    stop("min_abs_log2_fold_change must be a single non-negative numeric value")
+  }
 
-  filter_one_result <- function(de_results) {
+  filter_one_result <- function(de_results, method = NULL) {
     padj_col <- if ("padj" %in% colnames(de_results)) {
       "padj"
     } else if ("p.adj" %in% colnames(de_results)) {
@@ -1535,6 +1742,18 @@ recoRdseq.filterDEG <- function(de_input,
       NULL
     }
 
+    lfc_candidates <- if (!is.null(method) && identical(method, "edgeR")) {
+      c("logFC", "log2FoldChange")
+    } else {
+      c("log2FoldChange", "logFC")
+    }
+    lfc_col <- lfc_candidates[lfc_candidates %in% colnames(de_results)]
+    if (length(lfc_col) > 0) {
+      lfc_col <- lfc_col[1]
+    } else {
+      lfc_col <- NULL
+    }
+
     get_gene_ids <- function(idx) {
       if (!is.null(gene_col)) {
         as.character(de_results[[gene_col]][idx])
@@ -1543,14 +1762,28 @@ recoRdseq.filterDEG <- function(de_input,
       }
     }
 
+    pass_lfc <- rep(TRUE, nrow(de_results))
+    if (min_abs_log2_fold_change > 0) {
+      if (is.null(lfc_col)) {
+        stop(
+          "No log-fold-change column found (expected log2FoldChange or logFC) ",
+          "while min_abs_log2_fold_change > 0."
+        )
+      }
+      pass_lfc <- !is.na(de_results[[lfc_col]]) &
+        abs(de_results[[lfc_col]]) >= min_abs_log2_fold_change
+    }
+
     if (is.null(top_n)) {
       ord <- which(
+        pass_lfc &
         !is.na(de_results[[padj_col]]) &
           de_results[[padj_col]] < max_adjusted_p_value
       )
       unique(get_gene_ids(ord))
     } else {
       ord <- order(de_results[[padj_col]], na.last = NA)
+      ord <- ord[pass_lfc[ord]]
       if (length(ord) == 0) {
         return(character(0))
       }
@@ -1593,7 +1826,7 @@ recoRdseq.filterDEG <- function(de_input,
     if (!is.null(de_methods)) {
       warning("de_methods/combine_methods are ignored when de_input is a data.frame")
     }
-    return(filter_one_result(de_input))
+    return(filter_one_result(de_input, method = NULL))
   }
   if (!inherits(de_input, "SummarizedExperiment")) {
     stop("de_input must be either a data.frame or a SummarizedExperiment")
@@ -1624,7 +1857,7 @@ recoRdseq.filterDEG <- function(de_input,
   }
 
   deg_lists <- lapply(methods_to_use, function(m) {
-    filter_one_result(.get_de_results(de_input, m))
+    filter_one_result(.get_de_results(de_input, m), method = m)
   })
   names(deg_lists) <- methods_to_use
 
@@ -1941,6 +2174,19 @@ recoRdseq.savePlots <- function(plot_objects,
 
 .store_de_results <- function(rec, method, results) {
   slot_name <- paste0(method, "_results")
+  if (is.data.frame(results)) {
+    padj_col <- if ("padj" %in% colnames(results)) {
+      "padj"
+    } else if ("p.adj" %in% colnames(results)) {
+      "p.adj"
+    } else {
+      NULL
+    }
+    if (!is.null(padj_col)) {
+      oe <- order(results[[padj_col]], na.last = TRUE)
+      results <- results[oe, , drop = FALSE]
+    }
+  }
   stored <- TRUE
   tryCatch(
     {

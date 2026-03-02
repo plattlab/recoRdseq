@@ -7,7 +7,7 @@
 recoRdseq.transform(
   recordseq_data,
   sample_metadata = NULL,
-  method = "vst",
+  method = "rlog",
   normalize_by = NULL
 )
 }
@@ -23,9 +23,13 @@ columns = metadata factors). Required for \code{"rlog"},
 from \code{colData}).}
 
 \item{method}{Normalization/transformation method. One of
-\code{"log2"}, \code{"rlog"}, \code{"vst"} (default),
+\code{"log2"}, \code{"rlog"} (default), \code{"vst"},
 \code{"sizeFactorNorm"}, \code{"tmm"}, \code{"thinCounts"},
-\code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}.}
+\code{"totalCount"}, \code{"rtcas1"}, or \code{"cas2"}. The
+\code{"rlog"} default is often effective for sparse data but may be slower
+for large datasets; \code{"vst"} is typically faster at scale.
+\code{"rlog"} values can also be negative, which may be unsuitable for some
+downstream methods expecting non-negative inputs.}
 
 \item{normalize_by}{Group factor to normalize by and to use for KS warning
 comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}

@@ -9,6 +9,7 @@ recoRdseq.filterDEG(
   de_methods = NULL,
   combine_methods = c("intersect", "union"),
   max_adjusted_p_value = 0.05,
+  min_abs_log2_fold_change = 0,
   top_n = NULL,
   de_method = NULL
 )
@@ -37,6 +38,11 @@ methods are used: \code{"intersect"} (default) or \code{"union"}.}
 \item{max_adjusted_p_value}{Maximum adjusted p-value threshold (default:
 0.05). Ignored when \code{top_n} is provided.}
 
+\item{min_abs_log2_fold_change}{Minimum absolute log-fold-change threshold
+(default: 0). Applied to \code{log2FoldChange} when available (DESeq2 and
+Wilcoxon outputs) and \code{logFC} for edgeR outputs. Ignored only when set
+to 0.}
+
 \item{top_n}{Maximum number of top-ranked genes to return (sorted by adjusted
 p-value). Overrides \code{max_adjusted_p_value} when supplied. Values larger than the number
 of available rows are truncated safely.}
@@ -49,7 +55,7 @@ A character vector of gene identifiers that pass the specified filter.
 }
 \description{
 Filters the results data frame produced by \code{\link{recoRdseq.DE}} by
-adjusted p-value threshold or top-\code{n} rank. For
+adjusted p-value, absolute log-fold-change threshold, or top-\code{n} rank. For
 \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment} input, the default behavior is to combine
 DEG sets across all available methods by intersection.
 }

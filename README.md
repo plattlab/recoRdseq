@@ -119,7 +119,7 @@ rec_pp <- recoRdseq.preprocess(
 # 3) Normalize/transform (with KS group comparison)
 rec_norm <- recoRdseq.transform(
   rec_pp,
-  method = "vst",
+  method = "rlog",
   normalize_by = group_col
 )
 
@@ -229,14 +229,19 @@ Use `recoRdseq.transform()`.
 
 ### Methods available
 
-- `"vst"` (default): DESeq2 variance stabilizing transformation (`blind = FALSE`)
-- `"rlog"`: DESeq2 regularized log (`blind = FALSE`)
+- `"rlog"` (default): DESeq2 regularized log (`blind = FALSE`)
+- `"vst"`: DESeq2 variance stabilizing transformation (`blind = FALSE`)
 - `"sizeFactorNorm"`: DESeq2 normalized counts (`normTransform`)
 - `"tmm"`: edgeR TMM normalization + log2
 - `"totalCount"`: median-scaled library-size normalization + log2
 - `"thinCounts"`: edgeR thinning to minimum library size + log2
 - `"log2"`: direct log2(count + 1)
 - `"rtcas1"` / `"cas2"`: plasmid feature-normalized scaling + log2
+
+Notes:
+- `rlog` often gives strong normalization in sparse datasets, but it can be slow on large datasets.
+- `vst` is typically faster and may be preferable at larger sample counts.
+- `rlog` can produce negative transformed values, which may not suit downstream tools that require non-negative inputs.
 
 ### Group-aware normalization context (`normalize_by`)
 
@@ -346,22 +351,36 @@ not assume a specific count distribution.
 
 How Wilcoxon is implemented in `recoRdseq`:
 
-- It uses the `genomeCounts` assay (not `normCounts`) and normalizes internally.
-- Normalization is DESeq2 size factors with `type = "poscounts"`; if that
-  fails, it falls back to total-count median scaling.
-- For each gene, it runs a two-group Wilcoxon rank-sum test independently.
+- It uses the `genomeCounts` assay (not `normCounts`) and applies exclusion on
+  raw counts first.
+- Within each sample, genes are converted to percentile ranks. For exclusion,
+  a gene's median rank across the non-sparse group is used.
+- Normalization is then estimated on non-excluded genes using DESeq2 size
+  factors with `type = "poscounts"`; if that fails, it falls back to
+  total-count median scaling on non-excluded genes.
+- It uses a single Wilcoxon strategy:
+  - normalize counts after exclusion
+  - convert each sample to within-sample ranks scaled to `[0, 1]` (lowest rank `0`, highest rank `1`)
+  - run Wilcoxon rank-sum per feature across groups
+  - calibrate p-values using shared sample-label permutations reused across all genes
+    (`wilcoxon_n_permutations`, `wilcoxon_permutation_seed`)
 - P-values are adjusted with Benjamini-Hochberg FDR.
 - It reports log2 fold change from group medians with pseudocount `0.5`.
 - It applies a sparsity-aware exclusion rule to reduce low-information noise:
   - genes that are all-zero in both groups are excluded
   - the globally sparser group is identified (higher zero fraction)
   - genes that are all-zero only in the sparse group are excluded when the
-    median in the other group is in the lowest `n`th percentile
-    (`wilcoxon_exclude_percentile`, default `50`)
+    median within-sample percentile rank in the non-sparse group is at or
+    below `wilcoxon_exclude_percentile / 100` (default: `75` = 0.75)
+  - genes in the top 15% median-rank band of the non-sparse group are retained
+    as enrichment candidates, unless sparse-group detection is extremely
+    shallow (`<= 20%` non-zero entries)
 
 This exclusion rule keeps the test focused on genes with enough evidence of
 potential differential abundance, instead of genes dominated by structural
 sparsity.
+The default of `75` is intentionally conservative to reduce low-information
+calls and prioritize robust true hits in sparse datasets.
 
 Wilcoxon log2 fold-change used in output:
 
@@ -373,8 +392,8 @@ log2FC_g =
 
 with default pseudocount `c = 0.5`.
 
-Output table includes `log2FoldChange`, `p.value`, `padj`, `excluded`, and
-`exclude_reason`.
+Output table includes `log2FoldChange`, `p.value.raw_wilcox`, `p.value`,
+`padj`, `excluded`, and `exclude_reason`, and is sorted by increasing `padj`.
 
 ### Recommended DE decision workflow
 
@@ -395,7 +414,9 @@ rec_de <- recoRdseq.DE(
   model_design = paste0("~", group_col),
   de_methods = c("wilcoxon", "DESeq2"),
   compare_by = group_col,
-  wilcoxon_exclude_percentile = 50
+  wilcoxon_exclude_percentile = 75,
+  wilcoxon_n_permutations = 1000,
+  wilcoxon_permutation_seed = 1
 )
 
 deg_intersect <- recoRdseq.filterDEG(rec_de, max_adjusted_p_value = 0.05)
@@ -429,9 +450,16 @@ Unified wrapper:
 `recoRdseq.filterDEG()` defaults to intersection across available DE methods when given a `SummarizedExperiment`.
 
 ```r
-deg_default <- recoRdseq.filterDEG(rec_de, max_adjusted_p_value = 0.05)
+deg_default <- recoRdseq.filterDEG(
+  rec_de,
+  max_adjusted_p_value = 0.05,
+  min_abs_log2_fold_change = 1
+)
 deg_union <- recoRdseq.filterDEG(rec_de, combine_methods = "union", max_adjusted_p_value = 0.05)
 ```
+
+`min_abs_log2_fold_change` uses `log2FoldChange` when available (DESeq2 and
+Wilcoxon outputs) and `logFC` for edgeR outputs.
 
 ### Save DEG outputs
 

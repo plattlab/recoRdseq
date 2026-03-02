@@ -50,7 +50,7 @@ tidy object throughout the analysis.
 \preformatted{
 rec      <- recoRdseq.input(input_dir)
 rec      <- recoRdseq.preprocess(rec)
-rec      <- recoRdseq.transform(rec, method = "vst")
+rec      <- recoRdseq.transform(rec, method = "rlog")
 rec      <- recoRdseq.DE(rec, de_methods = c("DESeq2", "edgeR"))
 deg      <- recoRdseq.filterDEG(rec, max_adjusted_p_value = 0.05)
 deg_union <- recoRdseq.filterDEG(rec, combine_methods = "union",

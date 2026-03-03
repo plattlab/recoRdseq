@@ -100,6 +100,54 @@ cat("After preprocessing:", nrow(rec_pp), "features x", ncol(rec_pp), "samples\n
 cat("Outliers removed:", paste(metadata(rec_pp)$outliers, collapse = ", "), "\n")
 ```
 
+```{r normalization-helpers, include=FALSE}
+make_pairwise_similarity_label <- function(norm_counts, group_values, group_levels) {
+  if (length(group_levels) < 2) {
+    return(NULL)
+  }
+
+  pair_labels <- vapply(utils::combn(group_levels, 2, simplify = FALSE), function(pair) {
+    grp_a_idx <- which(group_values == pair[1])
+    grp_b_idx <- which(group_values == pair[2])
+    metrics <- distributionSimilarityMetrics(
+      rowMedians(norm_counts[, grp_a_idx, drop = FALSE]),
+      rowMedians(norm_counts[, grp_b_idx, drop = FALSE])
+    )
+
+    sprintf(
+      "%s vs %s: KS=%.3f, EMD=%.3f",
+      pair[1],
+      pair[2],
+      metrics[["ks_statistic"]],
+      metrics[["emd_l1"]]
+    )
+  }, character(1))
+
+  paste(pair_labels, collapse = "\n")
+}
+
+add_pairwise_similarity_label <- function(plot_obj, norm_counts, group_values, group_levels) {
+  pairwise_label <- make_pairwise_similarity_label(norm_counts, group_values, group_levels)
+  if (is.null(pairwise_label)) {
+    return(plot_obj)
+  }
+
+  plot_obj +
+    annotate(
+      "label",
+      x = Inf,
+      y = Inf,
+      label = pairwise_label,
+      hjust = 1.02,
+      vjust = 1.02,
+      size = 3,
+      lineheight = 1.1,
+      label.size = 0.25,
+      fill = "white"
+    )
+}
+```
+
 ## 4. Compare normalization strategies
 
 We use different normalization strategies and then compare group-level gene
@@ -129,24 +177,31 @@ for (grp in group_levels) {
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+p_density_rlog <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
   geom_density(alpha = 0.15, linewidth = 0.8) +
   labs(
     x = "Median normalized count per gene",
     y = "Density",
     color = group_col,
     fill = group_col,
-    title = "Post-normalization gene median distributions"
+    title = "rlog"
   ) +
   theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density <- p_density +
+  p_density_rlog <- p_density_rlog +
     scale_color_manual(values = group_color_map, drop = FALSE) +
     scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
-p_density
+p_density_rlog <- add_pairwise_similarity_label(
+  p_density_rlog,
+  norm_counts,
+  group_values,
+  group_levels
+)
+
+p_density_rlog
 ```
 
 
@@ -174,24 +229,31 @@ for (grp in group_levels) {
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+p_density_vst <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
   geom_density(alpha = 0.15, linewidth = 0.8) +
   labs(
     x = "Median normalized count per gene",
     y = "Density",
     color = group_col,
     fill = group_col,
-    title = "Post-normalization gene median distributions"
+    title = "vst"
   ) +
   theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density <- p_density +
+  p_density_vst <- p_density_vst +
     scale_color_manual(values = group_color_map, drop = FALSE) +
     scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
-p_density
+p_density_vst <- add_pairwise_similarity_label(
+  p_density_vst,
+  norm_counts,
+  group_values,
+  group_levels
+)
+
+p_density_vst
 ```
 
 
@@ -219,24 +281,31 @@ for (grp in group_levels) {
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+p_density_tmm <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
   geom_density(alpha = 0.15, linewidth = 0.8) +
   labs(
     x = "Median normalized count per gene",
     y = "Density",
     color = group_col,
     fill = group_col,
-    title = "Post-normalization gene median distributions"
+    title = "tmm"
   ) +
   theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density <- p_density +
+  p_density_tmm <- p_density_tmm +
     scale_color_manual(values = group_color_map, drop = FALSE) +
     scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
-p_density
+p_density_tmm <- add_pairwise_similarity_label(
+  p_density_tmm,
+  norm_counts,
+  group_values,
+  group_levels
+)
+
+p_density_tmm
 ```
 
 (`rtcas1`)
@@ -263,24 +332,31 @@ for (grp in group_levels) {
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
+p_density_rtcas1 <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
   geom_density(alpha = 0.15, linewidth = 0.8) +
   labs(
     x = "Median normalized count per gene",
     y = "Density",
     color = group_col,
     fill = group_col,
-    title = "Post-normalization gene median distributions"
+    title = "rtcas1"
   ) +
   theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density <- p_density +
+  p_density_rtcas1 <- p_density_rtcas1 +
     scale_color_manual(values = group_color_map, drop = FALSE) +
     scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
-p_density
+p_density_rtcas1 <- add_pairwise_similarity_label(
+  p_density_rtcas1,
+  norm_counts,
+  group_values,
+  group_levels
+)
+
+p_density_rtcas1
 ```
 
 
@@ -399,25 +475,85 @@ overlap_df <- data.frame(
   wilcoxon = ground_truth_all_hits %in% ground_truth_wilcox,
   stringsAsFactors = FALSE
 )
-overlap_df$overlap <- apply(
-  overlap_df[, c("DESeq2", "edgeR", "wilcoxon"), drop = FALSE],
-  1,
-  function(x) paste(c("DESeq2", "edgeR", "wilcoxon")[x], collapse = " + ")
-)
-overlap_counts <- as.data.frame(table(overlap_df$overlap), stringsAsFactors = FALSE)
-colnames(overlap_counts) <- c("overlap", "n_features")
-overlap_counts <- overlap_counts[order(overlap_counts$n_features, decreasing = TRUE), , drop = FALSE]
-overlap_counts$overlap <- factor(overlap_counts$overlap, levels = overlap_counts$overlap)
 
-p_overlap <- ggplot(overlap_counts, aes(x = overlap, y = n_features)) +
-  geom_col(fill = "#5c80bc", width = 0.7) +
-  coord_flip() +
+region_counts <- c(
+  DESeq2_only = sum(overlap_df$DESeq2 & !overlap_df$edgeR & !overlap_df$wilcoxon),
+  edgeR_only = sum(!overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
+  wilcoxon_only = sum(!overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
+  DESeq2_edgeR = sum(overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
+  DESeq2_wilcoxon = sum(overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
+  edgeR_wilcoxon = sum(!overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon),
+  all_three = sum(overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon)
+)
+
+make_circle_df <- function(center_x, center_y, radius, set_name, n_points = 400) {
+  theta <- seq(0, 2 * pi, length.out = n_points)
+  data.frame(
+    x = center_x + radius * cos(theta),
+    y = center_y + radius * sin(theta),
+    set = set_name,
+    stringsAsFactors = FALSE
+  )
+}
+
+venn_circles <- rbind(
+  make_circle_df(-1.15, 0.6, 1.9, "DESeq2"),
+  make_circle_df(1.15, 0.6, 1.9, "edgeR"),
+  make_circle_df(0, -0.7, 1.9, "wilcoxon")
+)
+venn_circles$set <- factor(venn_circles$set, levels = c("DESeq2", "edgeR", "wilcoxon"))
+
+set_labels <- data.frame(
+  x = c(-2.25, 2.25, 0),
+  y = c(2.55, 2.55, -2.95),
+  label = c(
+    sprintf("DESeq2\nn = %d", length(ground_truth_deseq2)),
+    sprintf("edgeR\nn = %d", length(ground_truth_edger)),
+    sprintf("wilcoxon\nn = %d", length(ground_truth_wilcox))
+  ),
+  hjust = c(0.5, 0.5, 0.5),
+  stringsAsFactors = FALSE
+)
+
+region_labels <- data.frame(
+  x = c(-2.1, 2.1, 0, 0, -0.95, 0.95, 0),
+  y = c(0.95, 0.95, -2.0, 1.45, -0.25, -0.25, 0.35),
+  label = as.character(region_counts),
+  stringsAsFactors = FALSE
+)
+
+p_overlap <- ggplot() +
+  geom_polygon(
+    data = venn_circles,
+    aes(x = x, y = y, group = set, fill = set, color = set),
+    alpha = 0.22,
+    linewidth = 1.1
+  ) +
+  geom_text(
+    data = set_labels,
+    aes(x = x, y = y, label = label),
+    size = 4,
+    fontface = "bold",
+    lineheight = 1.05
+  ) +
+  geom_text(
+    data = region_labels,
+    aes(x = x, y = y, label = label),
+    size = 4.5,
+    fontface = "bold"
+  ) +
+  scale_fill_manual(values = method_color_map[c("DESeq2", "edgeR", "wilcoxon")], drop = FALSE) +
+  scale_color_manual(values = method_color_map[c("DESeq2", "edgeR", "wilcoxon")], drop = FALSE) +
+  coord_equal(xlim = c(-3.1, 3.1), ylim = c(-3.2, 3), clip = "off") +
   labs(
-    x = NULL,
-    y = "Number of features",
     title = paste0("DE overlap across methods (full data, padj < ", eval_padj_threshold, ", |logFC| >= 1)")
   ) +
-  theme_bw(base_size = 11)
+  theme_void(base_size = 11) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    plot.margin = margin(12, 12, 20, 12)
+  )
 
 p_overlap
 ```
@@ -1183,27 +1319,38 @@ knitr::kable(
 ### 8.3 Plot simulation benchmark outcomes
 
 We summarized simulation outcomes in two complementary ways. First, we plotted
-recall versus false discovery rate in the signal scenario to assess the
-sensitivity-specificity tradeoff. Second, we quantified absolute false-positive
-burden under the global null.
+precision versus recall in the signal scenario to assess the
+tradeoff between sensitivity and call purity. Second, we quantified absolute
+false-positive burden under the global null.
 
 ```{r simulation-stress-plots}
+signal_pr_df <- signal_threshold[
+  is.finite(signal_threshold$precision) & is.finite(signal_threshold$recall),
+  ,
+  drop = FALSE
+]
+signal_summary_pr <- signal_summary[
+  is.finite(signal_summary$precision) & is.finite(signal_summary$recall),
+  ,
+  drop = FALSE
+]
+
 p_sim_signal_tradeoff <- ggplot(
-  signal_threshold,
-  aes(x = fdr, y = recall, color = method)
+  signal_pr_df,
+  aes(x = recall, y = precision, color = method)
 ) +
   geom_point(alpha = 0.7, size = 2) +
   geom_point(
-    data = signal_summary,
-    aes(x = fdr, y = recall, color = method),
+    data = signal_summary_pr,
+    aes(x = recall, y = precision, color = method),
     size = 4,
     shape = 18
   ) +
   labs(
-    x = "False discovery rate",
-    y = "Recall",
+    x = "Recall",
+    y = "Precision",
     color = "Method",
-    title = "Simulation stress test (signal + outliers): recall vs FDR"
+    title = "Simulation stress test (signal + outliers): precision vs recall"
   ) +
   scale_color_manual(values = sim_method_colors) +
   theme_bw(base_size = 11)

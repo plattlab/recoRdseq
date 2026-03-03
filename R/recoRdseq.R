@@ -192,9 +192,63 @@ zscorestandardize <- function(x, method = "mean") {
   rec
 }
 
+#' Compare group-level median expression distributions
+#'
+#' Computes complementary distribution-similarity diagnostics for two
+#' gene-level median expression vectors. The Kolmogorov-Smirnov (KS) statistic
+#' captures the maximum gap between the two empirical cumulative distribution
+#' functions, while the first-order Wasserstein distance (\eqn{L_1} earth
+#' mover's distance) captures the average shift after sorting the two median
+#' vectors. In practice, KS is useful for spotting the largest local mismatch
+#' and the Wasserstein distance is useful for spotting a broader average shift.
+#'
+#' Non-finite entries are removed pairwise before either metric is computed. If
+#' fewer than two paired observations remain, both metrics are returned as
+#' \code{NA_real_}. For the log2-scale normalization outputs used throughout
+#' \pkg{recoRdseq}, \code{emd_l1 > 0.3} indicates an average shift larger than
+#' approximately \eqn{2^{0.3} \approx 1.23}-fold on the original scale.
+#'
+#' @param group_a_medians A numeric vector of gene-level median expression
+#'   values for group A.
+#' @param group_b_medians A numeric vector of gene-level median expression
+#'   values for group B.
+#'
+#' @return A named numeric vector with entries \code{ks_statistic} and
+#'   \code{emd_l1}.
+#'
+#' @examples
+#' group_a_medians <- c(1, 2, 3, 4)
+#' group_b_medians <- c(1, 2, 3, 4)
+#' distributionSimilarityMetrics(group_a_medians, group_b_medians)
+#' @export
+distributionSimilarityMetrics <- function(group_a_medians,
+                                          group_b_medians) {
+  if (!is.numeric(group_a_medians) || !is.numeric(group_b_medians)) {
+    stop("group_a_medians and group_b_medians must both be numeric")
+  }
+  if (length(group_a_medians) != length(group_b_medians)) {
+    stop("group_a_medians and group_b_medians must have the same length")
+  }
+
+  keep <- is.finite(group_a_medians) & is.finite(group_b_medians)
+  if (sum(keep) < 2) {
+    return(c(ks_statistic = NA_real_, emd_l1 = NA_real_))
+  }
+
+  group_a_medians <- group_a_medians[keep]
+  group_b_medians <- group_b_medians[keep]
+
+  ks <- suppressWarnings(stats::ks.test(group_a_medians, group_b_medians))
+  c(
+    ks_statistic = unname(ks$statistic),
+    emd_l1 = mean(abs(sort(group_a_medians) - sort(group_b_medians)))
+  )
+}
+
 .ks_warn_by_group <- function(data,
                               sample_metadata,
-                              threshold = 0.25,
+                              ks_threshold = 0.25,
+                              emd_threshold = 0.3,
                               method = NULL,
                               group_col = NULL) {
   if (is.null(sample_metadata) || nrow(sample_metadata) == 0) {
@@ -232,29 +286,35 @@ zscorestandardize <- function(x, method = "mean") {
     }
     vec1 <- matrixStats::rowMedians(as.matrix(data[, idx1, drop = FALSE]))
     vec2 <- matrixStats::rowMedians(as.matrix(data[, idx2, drop = FALSE]))
-    vec1 <- vec1[is.finite(vec1)]
-    vec2 <- vec2[is.finite(vec2)]
-    if (length(vec1) < 2 || length(vec2) < 2) {
-      next
-    }
-
-    ks <- suppressWarnings(stats::ks.test(vec1, vec2))
-    D <- unname(ks$statistic)
-    if (!is.na(D) && D > threshold) {
+    metrics <- distributionSimilarityMetrics(vec1, vec2)
+    ks_statistic <- metrics[["ks_statistic"]]
+    emd_l1 <- metrics[["emd_l1"]]
+    if ((is.finite(ks_statistic) && ks_statistic > ks_threshold) ||
+        (is.finite(emd_l1) && emd_l1 > emd_threshold)) {
       warnings <- c(
         warnings,
-        paste0(pair[1], " vs ", pair[2], ": ", sprintf("%.3f", D))
+        paste0(
+          pair[1], " vs ", pair[2],
+          ": KS=", sprintf("%.3f", ks_statistic),
+          " (threshold=", sprintf("%.3f", ks_threshold), ")",
+          ", EMD=", sprintf("%.3f", emd_l1),
+          " (threshold=", sprintf("%.3f", emd_threshold), ")"
+        )
       )
     }
   }
 
   if (length(warnings) > 0) {
     prefix <- if (is.null(method)) {
-      "KS statistic > 0.25 between groups after normalization: "
+      "Distributional similarity warning after normalization: "
     } else {
-      paste0("KS statistic > 0.25 between groups after normalization (", method, "): ")
+      paste0(
+        "Distributional similarity warning after normalization (",
+        method,
+        "): "
+      )
     }
-    warning(prefix, paste(warnings, collapse = "; "))
+    warning(prefix, paste(warnings, collapse = "; "), call. = FALSE)
   }
 
   invisible(NULL)
@@ -710,10 +770,17 @@ recoRdseq.preprocess <- function(recordseq_data,
 #'
 #' Normalizes and/or transforms count data using the specified method, storing
 #' the result in the \code{normCounts} assay of the returned
-#' \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
-#' computed across experimental groups (defined by \code{normalize_by}, or the
-#' first metadata column when \code{normalize_by} is \code{NULL})
-#' and a warning is issued if any group pair exceeds 0.25.
+#' \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}.
+#' A Kolmogorov-Smirnov (KS) statistic and a first-order Wasserstein distance
+#' (\eqn{L_1} earth mover's distance) are computed across experimental groups
+#' (defined by \code{normalize_by}, or the first metadata column when
+#' \code{normalize_by} is \code{NULL}) using the per-gene group medians. The KS
+#' statistic captures the largest distributional gap, while the Wasserstein
+#' distance captures the average shift across the full set of gene medians. A
+#' warning is issued if any group pair exceeds either threshold (KS > 0.25 or
+#' EMD > 0.3). Because all normalization paths in \pkg{recoRdseq} return
+#' log2-scale data, \code{EMD > 0.3} means the sorted group-median profiles
+#' differ by more than \eqn{2^{0.3} \approx 1.23}-fold on average.
 #'
 #' @param recordseq_data A counts matrix (\code{data.frame} or \code{matrix}; rows =
 #'   features, columns = samples) or a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}
@@ -731,9 +798,10 @@ recoRdseq.preprocess <- function(recordseq_data,
 #'   for large datasets; \code{"vst"} is typically faster at scale.
 #'   \code{"rlog"} values can also be negative, which may be unsuitable for some
 #'   downstream methods expecting non-negative inputs.
-#' @param normalize_by Group factor to normalize by and to use for KS warning
-#'   comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
-#'   (default), the first metadata column is used when available.
+#' @param normalize_by Group factor to normalize by and to use for
+#'   distribution-similarity comparisons. Must be a column name in
+#'   \code{sample_metadata}. If \code{NULL} (default), the first metadata
+#'   column is used when available.
 #' @return If \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}, returns
 #'   the updated object with a \code{normCounts} assay added. Otherwise
 #'   returns the transformed counts matrix.
@@ -844,7 +912,8 @@ recoRdseq.transform <- function(recordseq_data,
     .ks_warn_by_group(
       data_transformed,
       sample_metadata,
-      threshold = 0.25,
+      ks_threshold = 0.25,
+      emd_threshold = 0.3,
       method = method,
       group_col = group_col
     )

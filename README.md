@@ -277,23 +277,23 @@ Notes:
 
 If `normalize_by = NULL`, the first metadata column is used.
 
-### KS-based distribution comparison (important)
+### Distribution-similarity diagnostics (important)
 
-After transformation, `recoRdseq.transform()` runs a KS diagnostic by group.
+After transformation, `recoRdseq.transform()` compares groups using two
+complementary metrics computed from gene-level group medians:
 
-Background (plain language): the Kolmogorov-Smirnov (KS) test compares entire
-distributions, not just means. It computes the maximum vertical distance
-between two empirical cumulative distribution curves. In practice:
-
-- `D` close to `0` means the two group distributions are very similar
-- larger `D` means stronger distribution mismatch
+- KS statistic: the maximum gap between the two empirical cumulative
+  distribution functions (`max gap`)
+- first-order Wasserstein distance (`L1` EMD): the mean absolute difference
+  between the sorted median vectors (`average shift`)
 
 For each pair of groups:
 
 1. summarize each gene within each group using the group median across samples
 2. obtain two vectors (one per group)
-3. run `ks.test()` between those vectors
-4. if `D > 0.25`, emit a warning
+3. run `ks.test()` on those vectors
+4. compute `mean(abs(sort(medians_A) - sort(medians_B)))`
+5. emit a warning if `KS > 0.25` or `EMD > 0.3`
 
 Implementation formula:
 
@@ -301,27 +301,32 @@ Implementation formula:
 m_{g,a} = median_{i in a}(T_{g,i})
 m_{g,b} = median_{i in b}(T_{g,i})
 D_ab    = sup_x |F_a(x) - F_b(x)|
-warn if D_ab > 0.25
+EMD_ab  = mean(|sort(medians_a) - sort(medians_b)|)
+warn if D_ab > 0.25 or EMD_ab > 0.3
 ```
 
 where `F_a` and `F_b` are empirical CDFs of the gene-level median vectors.
 
 Warning format:
 
-`KS statistic > 0.25 between groups after normalization (<method>): groupA vs groupB: 0.xxx`
+`Distributional similarity warning after normalization (<method>): groupA vs groupB: KS=0.xxx (threshold=0.250), EMD=0.xxx (threshold=0.300)`
 
 Interpretation:
 
-- low D suggests stronger distributional comparability
-- high D suggests residual distribution shifts after normalization/transformation
+- low KS and low EMD suggest strong distributional comparability
+- high KS with modest EMD suggests a localized mismatch or tail effect
+- modest KS with high EMD suggests a broad average shift across many genes
+- because all `recoRdseq` normalization paths return log2-scale data,
+  `EMD > 0.3` means the sorted group-median profiles differ by more than
+  `2^0.3 ~= 1.23x` on average
 
 Important: this is a QC warning, not an automatic method switch.
 
-### Why KS warnings may not appear
+### Why distribution warnings may not appear
 
 Common reasons:
 
-- all pairwise KS statistics are `<= 0.25`
+- all pairwise comparisons satisfy `KS <= 0.25` and `EMD <= 0.3`
 - grouping column has fewer than 2 effective groups after preprocessing
 - warnings are suppressed in the R session/chunk
 

@@ -15,6 +15,15 @@ All data are stored in a \link[SummarizedExperiment:SummarizedExperiment-class]{
 keeping counts, metadata, normalization results, and DE results in one
 tidy object throughout the analysis.
 }
+\section{Example data}{
+
+The bundled example dataset in \code{inst/extdata} is taken from day 7 of the
+mouse diet experiment reported in Schmidt\*, Tanna\* et al.,
+``Noninvasive assessment of gut function using transcriptional recording
+sentinel cells,'' \emph{Science} (2022),
+\doi{10.1126/science.abm6038}.
+}
+
 \section{Main functions}{
 
 \describe{
@@ -62,9 +71,6 @@ recoRdseq.savePlots(plots, output_dir = "plots", filename_prefix = "recordseq")
 }
 }
 
-\seealso{
-Contact the maintainer for source repository and issue tracking details.
-}
 \author{
 Tanmay Tanna \email{ttanna@ethz.ch}
 }

@@ -10,6 +10,13 @@
 #' keeping counts, metadata, normalization results, and DE results in one
 #' tidy object throughout the analysis.
 #'
+#' @section Example data:
+#' The bundled example dataset in \code{inst/extdata} is taken from day 7 of the
+#' mouse diet experiment reported in Schmidt\*, Tanna\* et al.,
+#' ``Noninvasive assessment of gut function using transcriptional recording
+#' sentinel cells,'' \emph{Science} (2022),
+#' \doi{10.1126/science.abm6038}.
+#'
 #' @section Main functions:
 #' \describe{
 #'   \item{\code{\link{recoRdseq.input}}}{

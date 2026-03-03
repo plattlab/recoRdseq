@@ -31,9 +31,10 @@ for large datasets; \code{"vst"} is typically faster at scale.
 \code{"rlog"} values can also be negative, which may be unsuitable for some
 downstream methods expecting non-negative inputs.}
 
-\item{normalize_by}{Group factor to normalize by and to use for KS warning
-comparisons. Must be a column name in \code{sample_metadata}. If \code{NULL}
-(default), the first metadata column is used when available.}
+\item{normalize_by}{Group factor to normalize by and to use for
+distribution-similarity comparisons. Must be a column name in
+\code{sample_metadata}. If \code{NULL} (default), the first metadata
+column is used when available.}
 }
 \value{
 If \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}, returns
@@ -43,10 +44,17 @@ If \code{recordseq_data} is a \link[SummarizedExperiment:SummarizedExperiment-cl
 \description{
 Normalizes and/or transforms count data using the specified method, storing
 the result in the \code{normCounts} assay of the returned
-\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}. A Kolmogorov-Smirnov (KS) statistic is
-computed across experimental groups (defined by \code{normalize_by}, or the
-first metadata column when \code{normalize_by} is \code{NULL})
-and a warning is issued if any group pair exceeds 0.25.
+\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}.
+A Kolmogorov-Smirnov (KS) statistic and a first-order Wasserstein distance
+(\eqn{L_1} earth mover's distance) are computed across experimental groups
+(defined by \code{normalize_by}, or the first metadata column when
+\code{normalize_by} is \code{NULL}) using the per-gene group medians. The KS
+statistic captures the largest distributional gap, while the Wasserstein
+distance captures the average shift across the full set of gene medians. A
+warning is issued if any group pair exceeds either threshold (KS > 0.25 or
+EMD > 0.3). Because all normalization paths in \pkg{recoRdseq} return
+log2-scale data, \code{EMD > 0.3} means the sorted group-median profiles
+differ by more than \eqn{2^{0.3} \approx 1.23}-fold on average.
 }
 \examples{
 input_dir <- system.file("extdata", package = "recoRdseq")

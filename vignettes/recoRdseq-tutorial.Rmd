@@ -31,6 +31,11 @@ knitr::opts_chunk$set(
 This tutorial shows a simple end-to-end `recoRdseq` workflow on the bundled
 example data.
 
+The bundled example dataset corresponds to day 7 of the mouse diet experiment
+reported in Schmidt\*, Tanna\* et al., "Noninvasive assessment of gut function
+using transcriptional recording sentinel cells," *Science* (2022),
+https://www.science.org/doi/abs/10.1126/science.abm6038.
+
 # Part I: Real Dataset (Observed Data) {.unnumbered}
 
 ## 1. Load Data

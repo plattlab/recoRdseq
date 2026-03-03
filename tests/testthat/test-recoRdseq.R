@@ -236,6 +236,101 @@ test_that("recoRdseq.transform validates normalize_by", {
   )
 })
 
+test_that("distributionSimilarityMetrics returns zero for identical vectors", {
+  metrics <- distributionSimilarityMetrics(c(1, 2, 3, 4), c(1, 2, 3, 4))
+
+  expect_equal(unname(metrics[["ks_statistic"]]), 0)
+  expect_equal(unname(metrics[["emd_l1"]]), 0)
+})
+
+test_that("distributionSimilarityMetrics handles NA values and all-zero vectors", {
+  metrics_na <- distributionSimilarityMetrics(
+    c(0, NA_real_, 2, 4),
+    c(0, 1, 2, 4)
+  )
+  metrics_zero <- distributionSimilarityMetrics(rep(0, 4), rep(0, 4))
+
+  expect_equal(unname(metrics_na[["ks_statistic"]]), 0)
+  expect_equal(unname(metrics_na[["emd_l1"]]), 0)
+  expect_equal(unname(metrics_zero[["ks_statistic"]]), 0)
+  expect_equal(unname(metrics_zero[["emd_l1"]]), 0)
+})
+
+test_that("distributionSimilarityMetrics validates inputs and sparse finite data", {
+  expect_error(
+    distributionSimilarityMetrics("a", c(1, 2, 3)),
+    "must both be numeric"
+  )
+  expect_error(
+    distributionSimilarityMetrics(c(1, 2), c(1, 2, 3)),
+    "same length"
+  )
+
+  metrics <- distributionSimilarityMetrics(
+    c(NA_real_, Inf),
+    c(NA_real_, 1)
+  )
+  expect_true(all(is.na(metrics)))
+})
+
+test_that("distributionSimilarityMetrics captures average shifts and triggers warnings", {
+  metrics <- distributionSimilarityMetrics(1:100, (1:100) + 0.4)
+  data <- cbind(1:100, 1:100, (1:100) + 0.4, (1:100) + 0.4)
+  colnames(data) <- c("A1", "A2", "B1", "B2")
+  sample_metadata <- data.frame(
+    condition = c("A", "A", "B", "B"),
+    row.names = colnames(data)
+  )
+
+  expect_lt(unname(metrics[["ks_statistic"]]), 0.25)
+  expect_gt(unname(metrics[["emd_l1"]]), 0.3)
+  expect_warning(
+    recoRdseq:::.ks_warn_by_group(
+      data,
+      sample_metadata,
+      ks_threshold = 0.25,
+      emd_threshold = 0.3,
+      method = "synthetic",
+      group_col = "condition"
+    ),
+    regexp = "KS=.*threshold=0\\.250.*EMD=.*threshold=0\\.300"
+  )
+})
+
+test_that("recoRdseq.transform warning path leaves normCounts intact", {
+  counts <- matrix(
+    c(
+      rep(1, 10),
+      rep(1, 10),
+      rep(100, 10),
+      rep(100, 10)
+    ),
+    nrow = 10,
+    ncol = 4
+  )
+  rownames(counts) <- paste0("g", seq_len(nrow(counts)))
+  colnames(counts) <- c("A1", "A2", "B1", "B2")
+  rec <- SummarizedExperiment(
+    assays = list(genomeCounts = counts),
+    colData = S4Vectors::DataFrame(
+      condition = c("A", "A", "B", "B"),
+      row.names = colnames(counts)
+    )
+  )
+
+  expect_warning(
+    rec_norm <- recoRdseq.transform(
+      rec,
+      method = "log2",
+      normalize_by = "condition"
+    ),
+    regexp = "KS=.*threshold=0\\.250.*EMD=.*threshold=0\\.300"
+  )
+
+  expect_true("normCounts" %in% assayNames(rec_norm))
+  expect_equal(dim(assay(rec_norm, "normCounts")), dim(counts))
+})
+
 # ── recoRdseq.DE ───────────────────────────────────────────────────────────────
 test_that("recoRdseq.DE supports explicit DESeq2 Wald tests with covariates", {
   skip_if_not_installed("DESeq2")

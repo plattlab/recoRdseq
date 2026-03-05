@@ -624,74 +624,118 @@ if (length(starch_idx) == 0 || length(chow_idx) == 0) {
 }
 
 orig_lib_sizes <- colSums(counts_mat)
-n_starch <- length(starch_idx)
-n_chow <- length(chow_idx)
-set.seed(1)
-target_sizes_starch <- sample(5000L:10000L, size = n_starch, replace = TRUE)
-target_sizes_chow <- sample(25000L:40000L, size = n_chow, replace = TRUE)
 starch_samples <- colnames(counts_mat)[starch_idx]
-names(target_sizes_starch) <- starch_samples
 chow_samples <- colnames(counts_mat)[chow_idx]
-names(target_sizes_chow) <- chow_samples
-down_counts <- counts_mat
-for (sample_id in starch_samples) {
-  j <- match(sample_id, colnames(counts_mat))
-  gene_counts <- as.integer(round(counts_mat[, j]))
-  gene_counts[gene_counts < 0] <- 0L
-  this_lib <- sum(gene_counts)
-  if (this_lib == 0) {
-    down_counts[, j] <- 0L
-    next
+downsample_seeds <- seq_len(10)
+
+downsample_one_seed <- function(seed) {
+  set.seed(seed)
+  target_sizes_starch <- sample(5000L:10000L, size = length(starch_idx), replace = TRUE)
+  target_sizes_chow <- sample(25000L:40000L, size = length(chow_idx), replace = TRUE)
+  names(target_sizes_starch) <- starch_samples
+  names(target_sizes_chow) <- chow_samples
+
+  down_counts_local <- counts_mat
+  for (sample_id in starch_samples) {
+    j <- match(sample_id, colnames(counts_mat))
+    gene_counts <- as.integer(round(counts_mat[, j]))
+    gene_counts[gene_counts < 0] <- 0L
+    this_lib <- sum(gene_counts)
+    if (this_lib == 0) {
+      down_counts_local[, j] <- 0L
+      next
+    }
+    this_target <- min(target_sizes_starch[[sample_id]], this_lib)
+    down_counts_local[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
   }
-  this_target <- min(target_sizes_starch[[sample_id]], this_lib)
-  down_counts[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
-}
-for (sample_id in chow_samples) {
-  j <- match(sample_id, colnames(counts_mat))
-  gene_counts <- as.integer(round(counts_mat[, j]))
-  gene_counts[gene_counts < 0] <- 0L
-  this_lib <- sum(gene_counts)
-  if (this_lib == 0) {
-    down_counts[, j] <- 0L
-    next
+
+  for (sample_id in chow_samples) {
+    j <- match(sample_id, colnames(counts_mat))
+    gene_counts <- as.integer(round(counts_mat[, j]))
+    gene_counts[gene_counts < 0] <- 0L
+    this_lib <- sum(gene_counts)
+    if (this_lib == 0) {
+      down_counts_local[, j] <- 0L
+      next
+    }
+    this_target <- min(target_sizes_chow[[sample_id]], this_lib)
+    down_counts_local[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
   }
-  this_target <- min(target_sizes_chow[[sample_id]], this_lib)
-  down_counts[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
+
+  list(
+    seed = seed,
+    down_counts = down_counts_local,
+    target_sizes_starch = target_sizes_starch,
+    target_sizes_chow = target_sizes_chow,
+    down_lib_sizes = colSums(down_counts_local)
+  )
 }
 
-down_lib_sizes <- colSums(down_counts)
+downsample_runs <- lapply(downsample_seeds, downsample_one_seed)
+names(downsample_runs) <- paste0("seed_", downsample_seeds)
 
-downsample_summary <- data.frame(
-  sample = starch_samples,
-  original_library = as.integer(orig_lib_sizes[starch_samples]),
-  target_library = as.integer(target_sizes_starch[starch_samples]),
-  downsampled_library = as.integer(down_lib_sizes[starch_samples]),
-  stringsAsFactors = FALSE
+# Keep the first replicate for the distribution-comparison example below.
+downsample_reference <- downsample_runs[[1L]]
+down_counts <- downsample_reference$down_counts
+down_lib_sizes <- downsample_reference$down_lib_sizes
+target_sizes_starch <- downsample_reference$target_sizes_starch
+target_sizes_chow <- downsample_reference$target_sizes_chow
+
+summarize_downsample_group <- function(sample_ids, target_field) {
+  target_mat <- do.call(
+    rbind,
+    lapply(downsample_runs, function(run) as.integer(run[[target_field]][sample_ids]))
+  )
+  down_mat <- do.call(
+    rbind,
+    lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[sample_ids]))
+  )
+
+  data.frame(
+    sample = sample_ids,
+    original_library = as.integer(orig_lib_sizes[sample_ids]),
+    mean_target_library = round(colMeans(target_mat), 1),
+    min_target_library = apply(target_mat, 2, min),
+    max_target_library = apply(target_mat, 2, max),
+    mean_downsampled_library = round(colMeans(down_mat), 1),
+    min_downsampled_library = apply(down_mat, 2, min),
+    max_downsampled_library = apply(down_mat, 2, max),
+    stringsAsFactors = FALSE
+  )
+}
+
+starch_downsample_summary <- summarize_downsample_group(starch_samples, "target_sizes_starch")
+knitr::kable(
+  starch_downsample_summary,
+  caption = "Starch downsampling summary across 10 independent seeds"
 )
-knitr::kable(downsample_summary, caption = "Starch downsampling summary")
 
-downsampled_library <- down_lib_sizes[starch_samples]
-cat("Downsampled Starch library mean:", round(mean(downsampled_library), 1), "\n")
-cat("Downsampled Starch library min:", min(downsampled_library), "\n")
-cat("Downsampled Starch library max:", max(downsampled_library), "\n")
-
-downsample_summary <- data.frame(
-  sample = chow_samples,
-  original_library = as.integer(orig_lib_sizes[chow_samples]),
-  target_library = as.integer(target_sizes_chow[chow_samples]),
-  downsampled_library = as.integer(down_lib_sizes[chow_samples]),
-  stringsAsFactors = FALSE
+starch_downsampled_library <- unlist(
+  lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[starch_samples])),
+  use.names = FALSE
 )
-knitr::kable(downsample_summary, caption = "chow downsampling summary")
+cat("Across 10 seeds, downsampled Starch library mean:", round(mean(starch_downsampled_library), 1), "\n")
+cat("Across 10 seeds, downsampled Starch library min:", min(starch_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Starch library max:", max(starch_downsampled_library), "\n")
 
-downsampled_library <- down_lib_sizes[chow_samples]
-cat("Downsampled chow library mean:", round(mean(downsampled_library), 1), "\n")
-cat("Downsampled chow library min:", min(downsampled_library), "\n")
-cat("Downsampled chow library max:", max(downsampled_library), "\n")
+chow_downsample_summary <- summarize_downsample_group(chow_samples, "target_sizes_chow")
+knitr::kable(
+  chow_downsample_summary,
+  caption = "Chow downsampling summary across 10 independent seeds"
+)
+
+chow_downsampled_library <- unlist(
+  lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[chow_samples])),
+  use.names = FALSE
+)
+cat("Across 10 seeds, downsampled Chow library mean:", round(mean(chow_downsampled_library), 1), "\n")
+cat("Across 10 seeds, downsampled Chow library min:", min(chow_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Chow library max:", max(chow_downsampled_library), "\n")
 ```
 
-Using the same downsampled count matrix, compare `rlog` and `vst` to inspect
-which transformation better aligns group-level distributions.
+Using the first downsampled replicate (seed 1) as a representative example,
+compare `rlog` and `vst` to inspect which transformation better aligns
+group-level distributions.
 
 ```{r distribution_downsampled}
 
@@ -755,40 +799,110 @@ p_density
 
 
 
-Run DE again on the downsampled data with the same modeling choices, so
-performance differences primarily reflect downsampling effects.
+Run DE across all 10 downsampled replicates with the same modeling choices, so
+performance differences primarily reflect downsampling effects rather than a
+single stochastic draw.
 
 ```{r de-downsampled-all-methods}
 
+ground_truth_size <- length(ground_truth_intersect)
+true_negative_pool <- max(0L, nrow(rec_de_input) - ground_truth_size)
+method_levels <- c("DESeq2", "edgeR", "wilcoxon")
 
-rec_downsampled_de <- recoRdseq.DE(
-  rec_downsampled,
-  model_design = paste0("~", group_col),
-  de_methods = c("DESeq2", "edgeR", "wilcoxon"),
-  compare_by = group_col,
-  deseq2_test = "Wald",
-  wilcoxon_exclude_percentile = 75,
-  wilcoxon_n_permutations = 1000,
-  wilcoxon_permutation_seed = 1
-)
+eval_rows <- vector("list", length(downsample_runs) * length(method_levels))
+eval_row_idx <- 1L
 
-deg_down_deseq2 <- recoRdseq.filterDEG(
-  rec_downsampled_de,
-  de_methods = "DESeq2",
-  max_adjusted_p_value = eval_padj_threshold,
-  min_abs_log2_fold_change = 1
-)
-deg_down_edger <- recoRdseq.filterDEG(
-  rec_downsampled_de,
-  de_methods = "edgeR",
-  max_adjusted_p_value = eval_padj_threshold,
-  min_abs_log2_fold_change = 1
-)
-deg_down_wilcox <- recoRdseq.filterDEG(
-  rec_downsampled_de,
-  de_methods = "wilcoxon",
-  max_adjusted_p_value = eval_padj_threshold,
-  min_abs_log2_fold_change = 1
+for (run in downsample_runs) {
+  rec_downsampled_seed <- rec_de_input
+  assays(rec_downsampled_seed)[["genomeCounts"]] <- run$down_counts
+
+  rec_downsampled_de <- recoRdseq.DE(
+    rec_downsampled_seed,
+    model_design = paste0("~", group_col),
+    de_methods = method_levels,
+    compare_by = group_col,
+    deseq2_test = "Wald",
+    wilcoxon_exclude_percentile = 75,
+    wilcoxon_n_permutations = 1000,
+    wilcoxon_permutation_seed = run$seed
+  )
+
+  deg_by_method <- list(
+    DESeq2 = recoRdseq.filterDEG(
+      rec_downsampled_de,
+      de_methods = "DESeq2",
+      max_adjusted_p_value = eval_padj_threshold,
+      min_abs_log2_fold_change = 1
+    ),
+    edgeR = recoRdseq.filterDEG(
+      rec_downsampled_de,
+      de_methods = "edgeR",
+      max_adjusted_p_value = eval_padj_threshold,
+      min_abs_log2_fold_change = 1
+    ),
+    wilcoxon = recoRdseq.filterDEG(
+      rec_downsampled_de,
+      de_methods = "wilcoxon",
+      max_adjusted_p_value = eval_padj_threshold,
+      min_abs_log2_fold_change = 1
+    )
+  )
+
+  for (method_name in method_levels) {
+    called_features <- deg_by_method[[method_name]]
+    called_n <- length(called_features)
+    tp <- length(intersect(called_features, ground_truth_intersect))
+    fp <- length(setdiff(called_features, ground_truth_intersect))
+    fn <- length(setdiff(ground_truth_intersect, called_features))
+
+    eval_rows[[eval_row_idx]] <- data.frame(
+      seed = run$seed,
+      method = method_name,
+      ground_truth = ground_truth_size,
+      called = called_n,
+      true_positive = tp,
+      false_positive = fp,
+      false_negative = fn,
+      precision = ifelse(called_n == 0, NA_real_, tp / called_n),
+      recall = ifelse(ground_truth_size == 0, NA_real_, tp / ground_truth_size),
+      false_positive_rate = ifelse(true_negative_pool == 0, NA_real_, fp / true_negative_pool),
+      stringsAsFactors = FALSE
+    )
+    eval_row_idx <- eval_row_idx + 1L
+  }
+}
+
+mean_or_na <- function(x, digits = NULL) {
+  x <- x[is.finite(x)]
+  if (!length(x)) {
+    return(NA_real_)
+  }
+  out <- mean(x)
+  if (is.null(digits)) {
+    out
+  } else {
+    round(out, digits)
+  }
+}
+
+eval_table <- do.call(rbind, eval_rows)
+eval_summary <- do.call(
+  rbind,
+  lapply(
+    method_levels,
+    function(method_name) {
+      df <- eval_table[eval_table$method == method_name, , drop = FALSE]
+      data.frame(
+        method = method_name,
+        mean_called = round(mean(df$called), 1),
+        mean_true_positive = round(mean(df$true_positive), 1),
+        mean_false_positive = round(mean(df$false_positive), 1),
+        mean_precision = mean_or_na(df$precision, digits = 3),
+        mean_recall = mean_or_na(df$recall, digits = 3),
+        stringsAsFactors = FALSE
+      )
+    }
+  )
 )
 ```
 
@@ -796,48 +910,11 @@ Assess true positives and false positives against the shared full-data ground
 truth defined as `DESeq2 ∩ edgeR ∩ wilcoxon`.
 
 ```{r tp-fp-evaluation}
-ground_truth_size <- length(ground_truth_intersect)
-
-tp_deseq2 <- length(intersect(deg_down_deseq2, ground_truth_intersect))
-tp_edger <- length(intersect(deg_down_edger, ground_truth_intersect))
-tp_wilcox <- length(intersect(deg_down_wilcox, ground_truth_intersect))
-
-fp_deseq2 <- length(setdiff(deg_down_deseq2, ground_truth_intersect))
-fp_edger <- length(setdiff(deg_down_edger, ground_truth_intersect))
-fp_wilcox <- length(setdiff(deg_down_wilcox, ground_truth_intersect))
-
-fn_deseq2 <- length(setdiff(ground_truth_intersect, deg_down_deseq2))
-fn_edger <- length(setdiff(ground_truth_intersect, deg_down_edger))
-fn_wilcox <- length(setdiff(ground_truth_intersect, deg_down_wilcox))
-
-called_deseq2 <- length(deg_down_deseq2)
-called_edger <- length(deg_down_edger)
-called_wilcox <- length(deg_down_wilcox)
-
-eval_table <- data.frame(
-  method = c("DESeq2", "edgeR", "wilcoxon"),
-  ground_truth = rep(ground_truth_size, 3),
-  called = c(called_deseq2, called_edger, called_wilcox),
-  true_positive = c(tp_deseq2, tp_edger, tp_wilcox),
-  false_positive = c(fp_deseq2, fp_edger, fp_wilcox),
-  false_negative = c(fn_deseq2, fn_edger, fn_wilcox),
-  precision = c(
-    ifelse(called_deseq2 == 0, NA, tp_deseq2 / called_deseq2),
-    ifelse(called_edger == 0, NA, tp_edger / called_edger),
-    ifelse(called_wilcox == 0, NA, tp_wilcox / called_wilcox)
-  ),
-  recall = c(
-    ifelse(ground_truth_size == 0, NA, tp_deseq2 / ground_truth_size),
-    ifelse(ground_truth_size == 0, NA, tp_edger / ground_truth_size),
-    ifelse(ground_truth_size == 0, NA, tp_wilcox / ground_truth_size)
-  ),
-  stringsAsFactors = FALSE
-)
 knitr::kable(
-  eval_table,
+  eval_summary,
   digits = 3,
   caption = paste0(
-    "TP/FP evaluation on downsampled Starch comparison ",
+    "Mean TP/FP evaluation across 10 downsampled seeds ",
     "(shared full-data DESeq2 ∩ edgeR ∩ wilcoxon ground truth, padj < ",
     eval_padj_threshold,
     ", |logFC| >= 1)"
@@ -845,36 +922,134 @@ knitr::kable(
 )
 
 eval_long <- data.frame(
+  seed = rep(eval_table$seed, times = 2),
   method = rep(eval_table$method, times = 2),
   metric = rep(c("true_positive", "false_positive"), each = nrow(eval_table)),
   n_features = c(eval_table$true_positive, eval_table$false_positive),
   stringsAsFactors = FALSE
 )
+eval_long$seed <- factor(eval_long$seed, levels = downsample_seeds)
+eval_long$method <- factor(eval_long$method, levels = method_levels)
+eval_long$metric <- factor(
+  eval_long$metric,
+  levels = c("true_positive", "false_positive"),
+  labels = c("True positive", "False positive")
+)
 
-p_eval <- ggplot(eval_long, aes(x = method, y = n_features, fill = metric)) +
-  geom_col(position = "dodge", width = 0.7) +
-  labs(x = NULL, y = "Number of features", fill = NULL,
-       title = "Downsampled Starch: true positives vs false positives") +
-  scale_fill_manual(values = c("true_positive" = "#42bb7f", "false_positive" = "#ed915c")) +
+eval_bar_summary <- do.call(
+  rbind,
+  lapply(
+    method_levels,
+    function(method_name) {
+      do.call(
+        rbind,
+        lapply(
+          levels(eval_long$metric),
+          function(metric_name) {
+            values <- eval_long$n_features[
+              eval_long$method == method_name & eval_long$metric == metric_name
+            ]
+            data.frame(
+              method = method_name,
+              metric = metric_name,
+              mean_n_features = mean(values),
+              se_n_features = stats::sd(values) / sqrt(length(values)),
+              stringsAsFactors = FALSE
+            )
+          }
+        )
+      )
+    }
+  )
+)
+eval_bar_summary$method <- factor(eval_bar_summary$method, levels = method_levels)
+eval_bar_summary$metric <- factor(eval_bar_summary$metric, levels = levels(eval_long$metric))
+dodge_width <- 0.75
+
+p_eval <- ggplot(eval_bar_summary, aes(x = method, y = mean_n_features, fill = metric)) +
+  geom_col(position = position_dodge(width = dodge_width), width = 0.65) +
+  geom_errorbar(
+    aes(
+      ymin = pmax(0, mean_n_features - se_n_features),
+      ymax = mean_n_features + se_n_features
+    ),
+    position = position_dodge(width = dodge_width),
+    width = 0.2
+  ) +
+  labs(
+    x = NULL,
+    y = "Mean number of features (+/- SE)",
+    fill = NULL,
+    title = "Downsampled Starch: mean true positives vs false positives across 10 seeds"
+  ) +
+  scale_fill_manual(values = c("True positive" = "#42bb7f", "False positive" = "#ed915c")) +
   theme_bw(base_size = 11)
 
 p_eval
 
-eval_pr_df <- eval_table[is.finite(eval_table$precision) & is.finite(eval_table$recall), , drop = FALSE]
-p_eval_pr <- ggplot(eval_pr_df, aes(x = recall, y = precision, color = method)) +
-  geom_point(size = 3.5, alpha = 0.95) +
-  geom_text(aes(label = method), nudge_y = 0.02, show.legend = FALSE, size = 3.5) +
-  coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
+eval_roc_df <- eval_table[
+  is.finite(eval_table$false_positive_rate) & is.finite(eval_table$recall),
+  ,
+  drop = FALSE
+]
+fpr_limits <- c(0, 0.02)
+eval_roc_summary_list <- Filter(
+  Negate(is.null),
+  lapply(
+    method_levels,
+    function(method_name) {
+      df <- eval_roc_df[eval_roc_df$method == method_name, , drop = FALSE]
+      if (nrow(df) == 0) {
+        return(NULL)
+      }
+      data.frame(
+        method = method_name,
+        false_positive_rate = mean(df$false_positive_rate),
+        true_positive_rate = mean(df$recall),
+        stringsAsFactors = FALSE
+      )
+    }
+  )
+)
+if (length(eval_roc_summary_list) == 0) {
+  eval_roc_summary <- data.frame(
+    method = character(0),
+    false_positive_rate = numeric(0),
+    true_positive_rate = numeric(0),
+    stringsAsFactors = FALSE
+  )
+} else {
+  eval_roc_summary <- do.call(rbind, eval_roc_summary_list)
+}
+p_eval_roc <- ggplot(eval_roc_df, aes(x = false_positive_rate, y = recall, color = method)) +
+  geom_point(size = 2.8, alpha = 0.8) +
+  geom_point(
+    data = eval_roc_summary,
+    aes(x = false_positive_rate, y = true_positive_rate, color = method),
+    shape = 4,
+    size = 4.5,
+    stroke = 1.2,
+    inherit.aes = FALSE
+  ) +
+  geom_text(
+    data = eval_roc_summary,
+    aes(x = false_positive_rate, y = true_positive_rate, label = method, color = method),
+    nudge_y = 0.03,
+    show.legend = FALSE,
+    size = 3.3,
+    inherit.aes = FALSE
+  ) +
+  coord_cartesian(xlim = fpr_limits, ylim = c(0, 1)) +
   labs(
-    x = "Recall",
-    y = "Precision",
+    x = "False positive rate",
+    y = "True positive rate",
     color = "Method",
-    title = "Downsampled Starch: precision vs recall"
+    title = "Downsampled Starch: ROC (TPR vs FPR) across 10 seeds"
   ) +
   scale_color_manual(values = method_color_map) +
   theme_bw(base_size = 11)
 
-p_eval_pr
+p_eval_roc
 ```
 
 # Part II: Controlled Simulation (Synthetic Data) {.unnumbered}
@@ -1146,6 +1321,7 @@ sim_threshold <- data.frame(
   false_positive = integer(0),
   precision = numeric(0),
   recall = numeric(0),
+  fpr = numeric(0),
   fdr = numeric(0),
   stringsAsFactors = FALSE
 )
@@ -1172,6 +1348,7 @@ for (scenario in c("signal_plus_outliers", "global_null")) {
     truth_genes <- gene_ids[de_idx]
     truth_size <- length(truth_genes)
     null_idx <- setdiff(seq_len(n_genes), de_idx)
+    null_size <- length(null_idx)
 
     base_mu <- rlnorm(n_genes, meanlog = 2.0, sdlog = 0.9)
     lib_factors <- c(
@@ -1279,6 +1456,7 @@ for (scenario in c("signal_plus_outliers", "global_null")) {
           false_positive = fp,
           precision = ifelse(called_n == 0, NA_real_, tp / called_n),
           recall = ifelse(truth_size == 0, NA_real_, tp / truth_size),
+          fpr = ifelse(null_size == 0, NA_real_, fp / null_size),
           fdr = ifelse(called_n == 0, 0, fp / called_n),
           stringsAsFactors = FALSE
         )
@@ -1292,12 +1470,12 @@ signal_threshold <- sim_threshold[sim_threshold$scenario == "signal_plus_outlier
 null_threshold <- sim_threshold[sim_threshold$scenario == "global_null", , drop = FALSE]
 
 signal_summary <- aggregate(
-  cbind(called, true_positive, false_positive, precision, recall, fdr) ~ method,
+  cbind(called, true_positive, false_positive, precision, recall, fpr, fdr) ~ method,
   signal_threshold,
   median,
   na.rm = TRUE
 )
-signal_summary <- signal_summary[order(signal_summary$fdr, -signal_summary$recall), , drop = FALSE]
+signal_summary <- signal_summary[order(signal_summary$fpr, -signal_summary$recall), , drop = FALSE]
 
 null_summary <- aggregate(false_positive ~ method, null_threshold, median, na.rm = TRUE)
 colnames(null_summary)[colnames(null_summary) == "false_positive"] <- "median_false_positives"
@@ -1319,38 +1497,38 @@ knitr::kable(
 ### 8.3 Plot simulation benchmark outcomes
 
 We summarized simulation outcomes in two complementary ways. First, we plotted
-precision versus recall in the signal scenario to assess the
-tradeoff between sensitivity and call purity. Second, we quantified absolute
+TPR versus FPR in the signal scenario to assess the
+tradeoff between sensitivity and false-positive control. Second, we quantified absolute
 false-positive burden under the global null.
 
 ```{r simulation-stress-plots}
-signal_pr_df <- signal_threshold[
-  is.finite(signal_threshold$precision) & is.finite(signal_threshold$recall),
+signal_roc_df <- signal_threshold[
+  is.finite(signal_threshold$fpr) & is.finite(signal_threshold$recall),
   ,
   drop = FALSE
 ]
-signal_summary_pr <- signal_summary[
-  is.finite(signal_summary$precision) & is.finite(signal_summary$recall),
+signal_summary_roc <- signal_summary[
+  is.finite(signal_summary$fpr) & is.finite(signal_summary$recall),
   ,
   drop = FALSE
 ]
 
-p_sim_signal_tradeoff <- ggplot(
-  signal_pr_df,
-  aes(x = recall, y = precision, color = method)
+p_sim_signal_roc <- ggplot(
+  signal_roc_df,
+  aes(x = fpr, y = recall, color = method)
 ) +
   geom_point(alpha = 0.7, size = 2) +
   geom_point(
-    data = signal_summary_pr,
-    aes(x = recall, y = precision, color = method),
+    data = signal_summary_roc,
+    aes(x = fpr, y = recall, color = method),
     size = 4,
     shape = 18
   ) +
   labs(
-    x = "Recall",
-    y = "Precision",
+    x = "False positive rate",
+    y = "True positive rate",
     color = "Method",
-    title = "Simulation stress test (signal + outliers): precision vs recall"
+    title = "Simulation stress test (signal + outliers): ROC (TPR vs FPR)"
   ) +
   scale_color_manual(values = sim_method_colors) +
   theme_bw(base_size = 11)
@@ -1369,7 +1547,7 @@ p_sim_null_fp <- ggplot(
   theme_bw(base_size = 11) +
   theme(legend.position = "none")
 
-p_sim_signal_tradeoff
+p_sim_signal_roc
 p_sim_null_fp
 ```
 
@@ -1599,11 +1777,11 @@ recoRdseq.savePlots(
     volcano = p_volcano,
     heatmap = p_heatmap,
     downsample_eval = p_eval,
-    downsample_precision_recall = p_eval_pr,
+    downsample_roc = p_eval_roc,
     sim_sample_qc = p_sim_sample_qc,
     sim_signal_dist = p_sim_signal_dist,
     sim_signal_scatter = p_sim_signal_scatter,
-    sim_signal_tradeoff = p_sim_signal_tradeoff,
+    sim_signal_roc = p_sim_signal_roc,
     sim_null_fp = p_sim_null_fp,
     sim_sample_size_sensitivity = p_sim_sensitivity
   ),

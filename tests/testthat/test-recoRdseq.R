@@ -40,8 +40,8 @@ test_that("zscorestandardize returns zero-mean unit-variance output", {
 })
 
 test_that("zscorestandardize median method works", {
-  x <- c(1, 2, 3, 4, 100)          # outlier present
-  z_mean   <- zscorestandardize(x, method = "mean")
+  x <- c(1, 2, 3, 4, 100) # outlier present
+  z_mean <- zscorestandardize(x, method = "mean")
   z_median <- zscorestandardize(x, method = "median")
   # MAD is less influenced by the outlier, so median-based z-scores are larger.
   expect_gt(abs(z_median[5]), abs(z_mean[5]))
@@ -77,20 +77,20 @@ test_that("recoRdseq.input stops on missing genomeCounts", {
 
 # ── recoRdseq.preprocess ──────────────────────────────────────────────────────
 test_that("recoRdseq.preprocess returns a SummarizedExperiment", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   expect_s4_class(rec_pp, "SummarizedExperiment")
 })
 
 test_that("recoRdseq.preprocess removes samples below min_sample_counts", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   # Use a very high threshold so at least some samples are dropped
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1e9)
   expect_lt(ncol(rec_pp), ncol(rec))
 })
 
 test_that("recoRdseq.preprocess removes lowest-expressed features", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(
     rec,
     min_sample_counts = 1000,
@@ -146,12 +146,12 @@ test_that("recoRdseq.preprocess validates group_by columns", {
 test_that("recoRdseq.preprocess applies configurable deficit gate for low outliers", {
   counts <- matrix(
     c(
-      rep(85, 5),   # s1 (controlled low sample)
-      rep(100, 5),  # s2
-      rep(102, 5),  # s3
-      rep(98, 5),   # s4
-      rep(101, 5),  # s5
-      rep(99, 5)    # s6
+      rep(85, 5), # s1 (controlled low sample)
+      rep(100, 5), # s2
+      rep(102, 5), # s3
+      rep(98, 5), # s4
+      rep(101, 5), # s5
+      rep(99, 5) # s6
     ),
     nrow = 5,
     byrow = FALSE
@@ -187,14 +187,14 @@ test_that("recoRdseq.preprocess applies configurable deficit gate for low outlie
 
 # ── recoRdseq.transform ───────────────────────────────────────────────────────
 test_that("recoRdseq.transform totalCount adds normCounts assay", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   rec_tc <- recoRdseq.transform(rec_pp, method = "totalCount")
   expect_true("normCounts" %in% assayNames(rec_tc))
 })
 
 test_that("recoRdseq.transform log2 produces finite non-negative values", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   rec_l2 <- recoRdseq.transform(rec_pp, method = "log2")
   norm_mat <- assay(rec_l2, "normCounts")
@@ -203,9 +203,9 @@ test_that("recoRdseq.transform log2 produces finite non-negative values", {
 })
 
 test_that("recoRdseq.transform tmm adds normCounts assay", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
-  rec_t  <- recoRdseq.transform(rec_pp, method = "tmm")
+  rec_t <- recoRdseq.transform(rec_pp, method = "tmm")
   expect_true("normCounts" %in% assayNames(rec_t))
 })
 
@@ -222,13 +222,13 @@ test_that("recoRdseq.transform defaults to rlog", {
 })
 
 test_that("recoRdseq.transform rejects unknown method", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   expect_error(recoRdseq.transform(rec_pp, method = "unknown"))
 })
 
 test_that("recoRdseq.transform validates normalize_by", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   expect_error(
     recoRdseq.transform(rec_pp, method = "totalCount", normalize_by = "missing_group"),
@@ -668,7 +668,7 @@ test_that("recoRdseq.DE wilcoxon reports calibrated and raw p-values", {
 test_that("recoRdseq.filterDEG filters by max_adjusted_p_value correctly", {
   fake_de <- data.frame(
     geneID = c("geneA", "geneB", "geneC"),
-    padj   = c(0.01, 0.06, 0.001),
+    padj = c(0.01, 0.06, 0.001),
     stringsAsFactors = FALSE
   )
   sig <- recoRdseq.filterDEG(fake_de, max_adjusted_p_value = 0.05)
@@ -678,7 +678,7 @@ test_that("recoRdseq.filterDEG filters by max_adjusted_p_value correctly", {
 test_that("recoRdseq.filterDEG top_n overrides max_adjusted_p_value filter", {
   fake_de <- data.frame(
     geneID = c("geneA", "geneB", "geneC"),
-    padj   = c(0.01, 0.06, 0.001),
+    padj = c(0.01, 0.06, 0.001),
     stringsAsFactors = FALSE
   )
   top2 <- recoRdseq.filterDEG(fake_de, top_n = 2)
@@ -913,7 +913,8 @@ test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
   p <- ggplot2::ggplot(
     data.frame(x = 1:3, y = c(2, 1, 3)),
     ggplot2::aes(x = x, y = y)
-  ) + ggplot2::geom_point()
+  ) +
+    ggplot2::geom_point()
 
   out_dir <- tempfile(pattern = "recordseq_plots_")
   saved <- recoRdseq.savePlots(
@@ -929,19 +930,19 @@ test_that("recoRdseq.savePlots writes ggplot objects to pdf", {
 
 # ── recoRdseq.plot (fast, bar + pca only) ────────────────────────────────────
 test_that("recoRdseq.plot returns a list with requested plot types", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
-  plots  <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
+  plots <- recoRdseq.plot(rec_pp, plot_types = c("bar", "pca"), color_by = group_col)
   expect_type(plots, "list")
   expect_named(plots, c("bar", "pca"))
 })
 
 test_that("recoRdseq.plot bar shows group means with sample-level dots", {
-  rec    <- recoRdseq.input(input_dir)
+  rec <- recoRdseq.input(input_dir)
   rec_pp <- recoRdseq.preprocess(rec, min_sample_counts = 1000)
   group_col <- colnames(as.data.frame(colData(rec_pp)))[1]
-  plots  <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = group_col)
+  plots <- recoRdseq.plot(rec_pp, plot_types = "bar", color_by = group_col)
   expect_s3_class(plots$bar, "gg")
   expect_equal(plots$bar$labels$x, group_col)
   expect_equal(plots$bar$labels$y, "genomeCounts")

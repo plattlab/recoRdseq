@@ -14,9 +14,9 @@ It is built around Bioconductor core classes (`SummarizedExperiment`, `S4Vectors
 
 Package metadata:
 
-- Version: `2.0.0`
+- Version: `0.99.0`
 - Author: Tanmay Tanna ([ORCID: 0000-0002-1150-0188](https://orcid.org/0000-0002-1150-0188))
-- Repository: [plattlab/recoRdseq](https://github.com/plattlab/recoRdseq)
+- Repository: [plattlab on GitHub](https://github.com/plattlab)
 
 ## Table of Contents
 

@@ -1,11 +1,14 @@
 Package: recoRdseq
 Type: Package
 Title: Secondary Analysis of Record-Seq Data
-Version: 2.0.0
-Authors@R: person("Tanmay", "Tanna",
-    email = "ttanna@ethz.ch",
-    role = c("aut", "cre"),
-    comment = c(ORCID = "0000-0002-1150-0188"))
+Version: 0.99.0
+Authors@R: c(
+    person("Tanmay", "Tanna",
+        email = "ttanna@ethz.ch",
+        role = c("aut", "cre"),
+        comment = c(ORCID = "0000-0002-1150-0188")),
+    person(given = "None", family = "Declared", role = "fnd")
+    )
 Description:
     Provides a complete toolkit for secondary analysis of Record-seq
     (transcriptional recording) data.
@@ -22,7 +25,7 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 NeedsCompilation: no
 LazyData: false
-Depends: R (>= 4.2.0)
+Depends: R (>= 4.5.0)
 Imports:
     SummarizedExperiment,
     S4Vectors,
@@ -33,7 +36,8 @@ Imports:
     pheatmap,
     grDevices,
     stats,
-    utils
+    utils,
+    withr
 Suggests:
     umap,
     apeglm,
@@ -47,8 +51,11 @@ biocViews:
     RNASeq,
     Sequencing,
     GeneExpression,
+    QualityControl,
     DifferentialExpression,
     Normalization,
     Visualization
+URL: https://github.com/plattlab
+BugReports: https://support.bioconductor.org/tag/recoRdseq
 RoxygenNote: 7.3.3
 VignetteBuilder: knitr

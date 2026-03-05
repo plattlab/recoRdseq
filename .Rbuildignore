@@ -6,3 +6,6 @@
 ^recoRdseq\.BiocCheck$
 ^recoRdseq\.Rcheck$
 ^\.Rcheck$
+^vignettes/.*\.html$
+^\.DS_Store$
+^vignettes/\.DS_Store$

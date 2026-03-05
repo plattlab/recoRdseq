@@ -19,12 +19,12 @@ vignette: >
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
-  fig.width = 7.2,
-  fig.height = 5.2,
-  dpi = 300,
-  fig.crop = FALSE
+    collapse = TRUE,
+    comment = "#>",
+    fig.width = 7.2,
+    fig.height = 5.2,
+    dpi = 300,
+    fig.crop = FALSE
 )
 ```
 
@@ -50,9 +50,10 @@ library(ggplot2)
 
 ```{r input}
 input_dir <- system.file("extdata", package = "recoRdseq")
-local_input_dir <- normalizePath(file.path("inst", "extdata"), winslash = "/", mustWork = FALSE)
+local_input_dir <- normalizePath(file.path("inst", "extdata"), winslash = "/",
+    mustWork = FALSE)
 if (dir.exists(local_input_dir)) {
-  input_dir <- local_input_dir
+    input_dir <- local_input_dir
 }
 
 rec <- recoRdseq.input(input_dir)
@@ -60,10 +61,11 @@ meta <- as.data.frame(colData(rec))
 group_col <- colnames(meta)[1]
 
 colour_code <- list(
-  Diet = c(Chow = "#538bce", Fat = "#ed915c", Starch = "#42bb7f")
+    Diet = c(Chow = "#538bce", Fat = "#ed915c", Starch = "#42bb7f")
 )
 group_color_map <- if (group_col %in% names(colour_code)) colour_code[[group_col]] else NULL
-method_color_map <- c(DESeq2 = "#6a4c93", edgeR = "#d62828", wilcoxon = "#2a9d8f")
+method_color_map <- c(DESeq2 = "#6a4c93", edgeR = "#d62828",
+    wilcoxon = "#2a9d8f")
 
 cat("Grouping column:", group_col, "\n")
 cat("Dimensions:", nrow(rec), "features x", ncol(rec), "samples\n")
@@ -74,10 +76,10 @@ print(table(meta[[group_col]]))
 
 ```{r plot-genomecounts-summary}
 p_genomecounts_summary <- recoRdseq.plotStats(
-  rec,
-  color_by = group_col,
-  bar_value = "genomeCounts",
-  group_color_map = group_color_map
+    rec,
+    color_by = group_col,
+    bar_value = "genomeCounts",
+    group_color_map = group_color_map
 )
 
 p_genomecounts_summary
@@ -87,64 +89,70 @@ p_genomecounts_summary
 
 ```{r preprocess}
 rec_pp <- recoRdseq.preprocess(
-  rec,
-  min_sample_counts = 10000,
-  group_by = group_col,
-  outlier_z_threshold = 3,
-  outlier_z_method = "median",
-  outlier_side = "low",
-  outlier_min_deficit_fraction = 0.25
+    rec,
+    min_sample_counts = 10000,
+    group_by = group_col,
+    outlier_z_threshold = 3,
+    outlier_z_method = "median",
+    outlier_side = "low",
+    outlier_min_deficit_fraction = 0.25
 )
 
-cat("After preprocessing:", nrow(rec_pp), "features x", ncol(rec_pp), "samples\n")
-cat("Outliers removed:", paste(metadata(rec_pp)$outliers, collapse = ", "), "\n")
+cat("After preprocessing:", nrow(rec_pp), "features x", ncol(rec_pp),
+    "samples\n")
+cat("Outliers removed:", paste(metadata(rec_pp)$outliers, collapse = ", "),
+    "\n")
 ```
 
 ```{r normalization-helpers, include=FALSE}
-make_pairwise_similarity_label <- function(norm_counts, group_values, group_levels) {
-  if (length(group_levels) < 2) {
-    return(NULL)
-  }
+make_pairwise_similarity_label <- function(norm_counts, group_values,
+    group_levels) {
+    if (length(group_levels) < 2) {
+        return(NULL)
+    }
 
-  pair_labels <- vapply(utils::combn(group_levels, 2, simplify = FALSE), function(pair) {
-    grp_a_idx <- which(group_values == pair[1])
-    grp_b_idx <- which(group_values == pair[2])
-    metrics <- distributionSimilarityMetrics(
-      rowMedians(norm_counts[, grp_a_idx, drop = FALSE]),
-      rowMedians(norm_counts[, grp_b_idx, drop = FALSE])
-    )
+    pair_labels <- vapply(utils::combn(group_levels, 2, simplify = FALSE),
+        function(pair) {
+        grp_a_idx <- which(group_values == pair[1])
+        grp_b_idx <- which(group_values == pair[2])
+        metrics <- distributionSimilarityMetrics(
+            rowMedians(norm_counts[, grp_a_idx, drop = FALSE]),
+            rowMedians(norm_counts[, grp_b_idx, drop = FALSE])
+        )
 
-    sprintf(
-      "%s vs %s: KS=%.3f, EMD=%.3f",
-      pair[1],
-      pair[2],
-      metrics[["ks_statistic"]],
-      metrics[["emd_l1"]]
-    )
-  }, character(1))
+        sprintf(
+            "%s vs %s: KS=%.3f, EMD=%.3f",
+            pair[1],
+            pair[2],
+            metrics[["ks_statistic"]],
+            metrics[["emd_l1"]]
+        )
+    }, character(1))
 
-  paste(pair_labels, collapse = "\n")
+    paste(pair_labels, collapse = "\n")
 }
 
-add_pairwise_similarity_label <- function(plot_obj, norm_counts, group_values, group_levels) {
-  pairwise_label <- make_pairwise_similarity_label(norm_counts, group_values, group_levels)
-  if (is.null(pairwise_label)) {
-    return(plot_obj)
-  }
+add_pairwise_similarity_label <- function(plot_obj, norm_counts, group_values,
+    group_levels) {
+    pairwise_label <- make_pairwise_similarity_label(norm_counts, group_values,
+        group_levels)
+    if (is.null(pairwise_label)) {
+        return(plot_obj)
+    }
 
-  plot_obj +
-    annotate(
-      "label",
-      x = Inf,
-      y = Inf,
-      label = pairwise_label,
-      hjust = 1.02,
-      vjust = 1.02,
-      size = 3,
-      lineheight = 1.1,
-      label.size = 0.25,
-      fill = "white"
-    )
+    plot_obj +
+        annotate(
+            "label",
+            x = Inf,
+            y = Inf,
+            label = pairwise_label,
+            hjust = 1.02,
+            vjust = 1.02,
+            size = 3,
+            lineheight = 1.1,
+            label.size = 0.25,
+            fill = "white"
+        )
 }
 ```
 
@@ -157,48 +165,51 @@ distributions.
 
 ```{r normalize-and-density-rlog}
 rec_norm <- recoRdseq.transform(
-  rec_pp,
-  method = "rlog",
-  normalize_by = group_col
+    rec_pp,
+    method = "rlog",
+    normalize_by = group_col
 )
 
 norm_counts <- as.matrix(assay(rec_norm, "normCounts"))
 group_values <- as.character(colData(rec_norm)[[group_col]])
 group_levels <- unique(group_values)
 
-density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+density_df <- data.frame(group = character(0), gene_median = numeric(0),
+    stringsAsFactors = FALSE)
 for (grp in group_levels) {
-  grp_idx <- which(group_values == grp)
-  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
-  density_df <- rbind(
-    density_df,
-    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
-  )
+    grp_idx <- which(group_values == grp)
+    grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+    density_df <- rbind(
+        density_df,
+        data.frame(group = grp, gene_median = grp_medians,
+            stringsAsFactors = FALSE)
+    )
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density_rlog <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
-  labs(
-    x = "Median normalized count per gene",
-    y = "Density",
-    color = group_col,
-    fill = group_col,
-    title = "rlog"
-  ) +
-  theme_bw(base_size = 11)
+p_density_rlog <- ggplot(density_df, aes(x = gene_median, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.15, linewidth = 0.8) +
+    labs(
+        x = "Median normalized count per gene",
+        y = "Density",
+        color = group_col,
+        fill = group_col,
+        title = "rlog"
+    ) +
+    theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density_rlog <- p_density_rlog +
-    scale_color_manual(values = group_color_map, drop = FALSE) +
-    scale_fill_manual(values = group_color_map, drop = FALSE)
+    p_density_rlog <- p_density_rlog +
+        scale_color_manual(values = group_color_map, drop = FALSE) +
+        scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
 p_density_rlog <- add_pairwise_similarity_label(
-  p_density_rlog,
-  norm_counts,
-  group_values,
-  group_levels
+    p_density_rlog,
+    norm_counts,
+    group_values,
+    group_levels
 )
 
 p_density_rlog
@@ -209,48 +220,51 @@ p_density_rlog
 
 ```{r normalize-and-density-vst}
 rec_norm_vst <- recoRdseq.transform(
-  rec_pp,
-  method = "vst",
-  normalize_by = group_col
+    rec_pp,
+    method = "vst",
+    normalize_by = group_col
 )
 
-norm_counts <- as.matrix(assay(rec_norm_vst , "normCounts"))
+norm_counts <- as.matrix(assay(rec_norm_vst, "normCounts"))
 group_values <- as.character(colData(rec_norm_vst)[[group_col]])
 group_levels <- unique(group_values)
 
-density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+density_df <- data.frame(group = character(0), gene_median = numeric(0),
+    stringsAsFactors = FALSE)
 for (grp in group_levels) {
-  grp_idx <- which(group_values == grp)
-  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
-  density_df <- rbind(
-    density_df,
-    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
-  )
+    grp_idx <- which(group_values == grp)
+    grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+    density_df <- rbind(
+        density_df,
+        data.frame(group = grp, gene_median = grp_medians,
+            stringsAsFactors = FALSE)
+    )
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density_vst <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
-  labs(
-    x = "Median normalized count per gene",
-    y = "Density",
-    color = group_col,
-    fill = group_col,
-    title = "vst"
-  ) +
-  theme_bw(base_size = 11)
+p_density_vst <- ggplot(density_df, aes(x = gene_median, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.15, linewidth = 0.8) +
+    labs(
+        x = "Median normalized count per gene",
+        y = "Density",
+        color = group_col,
+        fill = group_col,
+        title = "vst"
+    ) +
+    theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density_vst <- p_density_vst +
-    scale_color_manual(values = group_color_map, drop = FALSE) +
-    scale_fill_manual(values = group_color_map, drop = FALSE)
+    p_density_vst <- p_density_vst +
+        scale_color_manual(values = group_color_map, drop = FALSE) +
+        scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
 p_density_vst <- add_pairwise_similarity_label(
-  p_density_vst,
-  norm_counts,
-  group_values,
-  group_levels
+    p_density_vst,
+    norm_counts,
+    group_values,
+    group_levels
 )
 
 p_density_vst
@@ -261,48 +275,51 @@ p_density_vst
 
 ```{r normalize-and-density-tmm}
 rec_norm_tmm <- recoRdseq.transform(
-  rec_pp,
-  method = "tmm",
-  normalize_by = group_col
+    rec_pp,
+    method = "tmm",
+    normalize_by = group_col
 )
 
-norm_counts <- as.matrix(assay(rec_norm_tmm , "normCounts"))
+norm_counts <- as.matrix(assay(rec_norm_tmm, "normCounts"))
 group_values <- as.character(colData(rec_norm_tmm)[[group_col]])
 group_levels <- unique(group_values)
 
-density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+density_df <- data.frame(group = character(0), gene_median = numeric(0),
+    stringsAsFactors = FALSE)
 for (grp in group_levels) {
-  grp_idx <- which(group_values == grp)
-  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
-  density_df <- rbind(
-    density_df,
-    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
-  )
+    grp_idx <- which(group_values == grp)
+    grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+    density_df <- rbind(
+        density_df,
+        data.frame(group = grp, gene_median = grp_medians,
+            stringsAsFactors = FALSE)
+    )
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density_tmm <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
-  labs(
-    x = "Median normalized count per gene",
-    y = "Density",
-    color = group_col,
-    fill = group_col,
-    title = "tmm"
-  ) +
-  theme_bw(base_size = 11)
+p_density_tmm <- ggplot(density_df, aes(x = gene_median, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.15, linewidth = 0.8) +
+    labs(
+        x = "Median normalized count per gene",
+        y = "Density",
+        color = group_col,
+        fill = group_col,
+        title = "tmm"
+    ) +
+    theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density_tmm <- p_density_tmm +
-    scale_color_manual(values = group_color_map, drop = FALSE) +
-    scale_fill_manual(values = group_color_map, drop = FALSE)
+    p_density_tmm <- p_density_tmm +
+        scale_color_manual(values = group_color_map, drop = FALSE) +
+        scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
 p_density_tmm <- add_pairwise_similarity_label(
-  p_density_tmm,
-  norm_counts,
-  group_values,
-  group_levels
+    p_density_tmm,
+    norm_counts,
+    group_values,
+    group_levels
 )
 
 p_density_tmm
@@ -312,48 +329,51 @@ p_density_tmm
 
 ```{r normalize-and-density-rtcas1}
 rec_norm_rtcas1 <- recoRdseq.transform(
-  rec_pp,
-  method = "rtcas1",
-  normalize_by = group_col
+    rec_pp,
+    method = "rtcas1",
+    normalize_by = group_col
 )
 
-norm_counts <- as.matrix(assay(rec_norm_rtcas1 , "normCounts"))
+norm_counts <- as.matrix(assay(rec_norm_rtcas1, "normCounts"))
 group_values <- as.character(colData(rec_norm_rtcas1)[[group_col]])
 group_levels <- unique(group_values)
 
-density_df <- data.frame(group = character(0), gene_median = numeric(0), stringsAsFactors = FALSE)
+density_df <- data.frame(group = character(0), gene_median = numeric(0),
+    stringsAsFactors = FALSE)
 for (grp in group_levels) {
-  grp_idx <- which(group_values == grp)
-  grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
-  density_df <- rbind(
-    density_df,
-    data.frame(group = grp, gene_median = grp_medians, stringsAsFactors = FALSE)
-  )
+    grp_idx <- which(group_values == grp)
+    grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+    density_df <- rbind(
+        density_df,
+        data.frame(group = grp, gene_median = grp_medians,
+            stringsAsFactors = FALSE)
+    )
 }
 density_df$group <- factor(density_df$group, levels = group_levels)
 
-p_density_rtcas1 <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
-  labs(
-    x = "Median normalized count per gene",
-    y = "Density",
-    color = group_col,
-    fill = group_col,
-    title = "rtcas1"
-  ) +
-  theme_bw(base_size = 11)
+p_density_rtcas1 <- ggplot(density_df, aes(x = gene_median, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.15, linewidth = 0.8) +
+    labs(
+        x = "Median normalized count per gene",
+        y = "Density",
+        color = group_col,
+        fill = group_col,
+        title = "rtcas1"
+    ) +
+    theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density_rtcas1 <- p_density_rtcas1 +
-    scale_color_manual(values = group_color_map, drop = FALSE) +
-    scale_fill_manual(values = group_color_map, drop = FALSE)
+    p_density_rtcas1 <- p_density_rtcas1 +
+        scale_color_manual(values = group_color_map, drop = FALSE) +
+        scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
 p_density_rtcas1 <- add_pairwise_similarity_label(
-  p_density_rtcas1,
-  norm_counts,
-  group_values,
-  group_levels
+    p_density_rtcas1,
+    norm_counts,
+    group_values,
+    group_levels
 )
 
 p_density_rtcas1
@@ -374,15 +394,16 @@ Run all three DE methods on the full (non-downsampled) contrast first. We use:
 ```{r de-and-ground-truth}
 group_levels <- unique(as.character(colData(rec_norm)[[group_col]]))
 if (length(group_levels) < 2) {
-  stop("Need at least two groups for DE analysis")
+    stop("Need at least two groups for DE analysis")
 }
 if (all(c("Chow", "Starch") %in% group_levels)) {
-  contrast_groups <- c("Chow", "Starch")
+    contrast_groups <- c("Chow", "Starch")
 } else {
-  stop("Expected groups 'Chow' and 'Starch' are not available in this dataset.")
+    stop("Expected groups 'Chow' and 'Starch' are not available in this dataset.")
 }
 
-rec_de_input <- rec_norm[, as.character(colData(rec_norm)[[group_col]]) %in% contrast_groups]
+rec_de_input <- rec_norm[,
+    as.character(colData(rec_norm)[[group_col]]) %in% contrast_groups]
 rec_de_input[[group_col]] <- droplevels(as.factor(as.character(colData(rec_de_input)[[group_col]])))
 
 eval_padj_threshold <- 0.1
@@ -391,76 +412,87 @@ cat("DE methods: DESeq2 (Wald) + edgeR + wilcoxon\n")
 cat("Contrast:", contrast_groups[2], "vs", contrast_groups[1], "\n")
 
 rec_de <- recoRdseq.DE(
-  rec_de_input,
-  model_design = paste0("~", group_col),
-  de_methods = c("DESeq2", "edgeR", "wilcoxon"),
-  compare_by = group_col,
-  deseq2_test = "Wald",
-  wilcoxon_exclude_percentile = 75,
-  wilcoxon_n_permutations = 1000,
-  wilcoxon_permutation_seed = 1
+    rec_de_input,
+    model_design = paste0("~", group_col),
+    de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+    compare_by = group_col,
+    deseq2_test = "Wald",
+    wilcoxon_exclude_percentile = 75,
+    wilcoxon_n_permutations = 1000,
+    wilcoxon_permutation_seed = 1
 )
 
 deseq_table <- as.data.frame(metadata(rec_de)$DESeq2_results)
 edger_table <- as.data.frame(metadata(rec_de)$edgeR_results)
 wilcox_table <- as.data.frame(metadata(rec_de)$wilcoxon_results)
 
-deseq_cols <- intersect(c("geneID", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj"), colnames(deseq_table))
-edger_cols <- intersect(c("geneID", "logFC", "logCPM", "F", "PValue", "padj"), colnames(edger_table))
-wilcox_cols <- intersect(c("geneID", "log2FoldChange", "p.value", "padj", "excluded", "exclude_reason"), colnames(wilcox_table))
+deseq_cols <- intersect(c("geneID", "baseMean", "log2FoldChange", "lfcSE",
+    "stat", "pvalue", "padj"), colnames(deseq_table))
+edger_cols <- intersect(c("geneID", "logFC", "logCPM", "F", "PValue", "padj"),
+    colnames(edger_table))
+wilcox_cols <- intersect(c("geneID", "log2FoldChange", "p.value", "padj",
+    "excluded", "exclude_reason"), colnames(wilcox_table))
 
-knitr::kable(head(deseq_table[, deseq_cols, drop = FALSE], 10), digits = 4,
-             caption = "Head of DESeq2 output table")
-knitr::kable(head(edger_table[, edger_cols, drop = FALSE], 10), digits = 4,
-             caption = "Head of edgeR output table")
-knitr::kable(head(wilcox_table[, wilcox_cols, drop = FALSE], 10), digits = 4,
-             caption = "Head of Wilcoxon output table")
+knitr::kable(head(deseq_table[, deseq_cols, drop = FALSE], 10),
+    digits = 4,
+    caption = "Head of DESeq2 output table"
+)
+knitr::kable(head(edger_table[, edger_cols, drop = FALSE], 10),
+    digits = 4,
+    caption = "Head of edgeR output table"
+)
+knitr::kable(head(wilcox_table[, wilcox_cols, drop = FALSE], 10),
+    digits = 4,
+    caption = "Head of Wilcoxon output table"
+)
 
 deg_hits <- recoRdseq.filterDEG(
-  rec_de,
-  de_methods = c("DESeq2", "edgeR"),
-  combine_methods = "intersect",
-  max_adjusted_p_value = 0.05
+    rec_de,
+    de_methods = c("DESeq2", "edgeR"),
+    combine_methods = "intersect",
+    max_adjusted_p_value = 0.05
 )
-cat("Significant intersect hits (DESeq2 ∩ edgeR, padj < 0.05):", length(deg_hits), "\n")
+cat("Significant intersect hits (DESeq2 ∩ edgeR, padj < 0.05):",
+    length(deg_hits), "\n")
 
 ground_truth_deseq2 <- recoRdseq.filterDEG(
-  rec_de,
-  de_methods = "DESeq2",
-  max_adjusted_p_value = eval_padj_threshold
+    rec_de,
+    de_methods = "DESeq2",
+    max_adjusted_p_value = eval_padj_threshold
 )
 ground_truth_edger <- recoRdseq.filterDEG(
-  rec_de,
-  de_methods = "edgeR",
-  max_adjusted_p_value = eval_padj_threshold
+    rec_de,
+    de_methods = "edgeR",
+    max_adjusted_p_value = eval_padj_threshold
 )
 ground_truth_wilcox <- recoRdseq.filterDEG(
-  rec_de,
-  de_methods = "wilcoxon",
-  max_adjusted_p_value = eval_padj_threshold
+    rec_de,
+    de_methods = "wilcoxon",
+    max_adjusted_p_value = eval_padj_threshold
 )
-ground_truth_all_hits <- unique(c(ground_truth_deseq2, ground_truth_edger, ground_truth_wilcox))
+ground_truth_all_hits <- unique(c(ground_truth_deseq2, ground_truth_edger,
+    ground_truth_wilcox))
 ground_truth_intersect <- Reduce(
-  intersect,
-  list(ground_truth_deseq2, ground_truth_edger, ground_truth_wilcox)
+    intersect,
+    list(ground_truth_deseq2, ground_truth_edger, ground_truth_wilcox)
 )
 
 ground_truth_summary <- data.frame(
-  method = c("DESeq2", "edgeR", "wilcoxon", "intersection_all_three"),
-  full_data_ground_truth = c(
-    length(ground_truth_deseq2),
-    length(ground_truth_edger),
-    length(ground_truth_wilcox),
-    length(ground_truth_intersect)
-  ),
-  stringsAsFactors = FALSE
+    method = c("DESeq2", "edgeR", "wilcoxon", "intersection_all_three"),
+    full_data_ground_truth = c(
+        length(ground_truth_deseq2),
+        length(ground_truth_edger),
+        length(ground_truth_wilcox),
+        length(ground_truth_intersect)
+    ),
+    stringsAsFactors = FALSE
 )
 knitr::kable(
-  ground_truth_summary,
-  caption = paste0(
-    "Full-data DEG sizes and shared 3-method ground truth ",
-    "(padj < ", eval_padj_threshold, ", |logFC| >= 1)"
-  )
+    ground_truth_summary,
+    caption = paste0(
+        "Full-data DEG sizes and shared 3-method ground truth ",
+        "(padj < ", eval_padj_threshold, ", |logFC| >= 1)"
+    )
 )
 ```
 
@@ -469,91 +501,96 @@ the same full-data contrast.
 
 ```{r de-method-overlap-plot}
 overlap_df <- data.frame(
-  geneID = ground_truth_all_hits,
-  DESeq2 = ground_truth_all_hits %in% ground_truth_deseq2,
-  edgeR = ground_truth_all_hits %in% ground_truth_edger,
-  wilcoxon = ground_truth_all_hits %in% ground_truth_wilcox,
-  stringsAsFactors = FALSE
+    geneID = ground_truth_all_hits,
+    DESeq2 = ground_truth_all_hits %in% ground_truth_deseq2,
+    edgeR = ground_truth_all_hits %in% ground_truth_edger,
+    wilcoxon = ground_truth_all_hits %in% ground_truth_wilcox,
+    stringsAsFactors = FALSE
 )
 
 region_counts <- c(
-  DESeq2_only = sum(overlap_df$DESeq2 & !overlap_df$edgeR & !overlap_df$wilcoxon),
-  edgeR_only = sum(!overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
-  wilcoxon_only = sum(!overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
-  DESeq2_edgeR = sum(overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
-  DESeq2_wilcoxon = sum(overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
-  edgeR_wilcoxon = sum(!overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon),
-  all_three = sum(overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon)
+    DESeq2_only = sum(overlap_df$DESeq2 & !overlap_df$edgeR & !overlap_df$wilcoxon),
+    edgeR_only = sum(!overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
+    wilcoxon_only = sum(!overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
+    DESeq2_edgeR = sum(overlap_df$DESeq2 & overlap_df$edgeR & !overlap_df$wilcoxon),
+    DESeq2_wilcoxon = sum(overlap_df$DESeq2 & !overlap_df$edgeR & overlap_df$wilcoxon),
+    edgeR_wilcoxon = sum(!overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon),
+    all_three = sum(overlap_df$DESeq2 & overlap_df$edgeR & overlap_df$wilcoxon)
 )
 
-make_circle_df <- function(center_x, center_y, radius, set_name, n_points = 400) {
-  theta <- seq(0, 2 * pi, length.out = n_points)
-  data.frame(
-    x = center_x + radius * cos(theta),
-    y = center_y + radius * sin(theta),
-    set = set_name,
-    stringsAsFactors = FALSE
-  )
+make_circle_df <- function(center_x, center_y, radius, set_name,
+    n_points = 400) {
+    theta <- seq(0, 2 * pi, length.out = n_points)
+    data.frame(
+        x = center_x + radius * cos(theta),
+        y = center_y + radius * sin(theta),
+        set = set_name,
+        stringsAsFactors = FALSE
+    )
 }
 
 venn_circles <- rbind(
-  make_circle_df(-1.15, 0.6, 1.9, "DESeq2"),
-  make_circle_df(1.15, 0.6, 1.9, "edgeR"),
-  make_circle_df(0, -0.7, 1.9, "wilcoxon")
+    make_circle_df(-1.15, 0.6, 1.9, "DESeq2"),
+    make_circle_df(1.15, 0.6, 1.9, "edgeR"),
+    make_circle_df(0, -0.7, 1.9, "wilcoxon")
 )
-venn_circles$set <- factor(venn_circles$set, levels = c("DESeq2", "edgeR", "wilcoxon"))
+venn_circles$set <- factor(venn_circles$set, levels = c("DESeq2", "edgeR",
+    "wilcoxon"))
 
 set_labels <- data.frame(
-  x = c(-2.25, 2.25, 0),
-  y = c(2.55, 2.55, -2.95),
-  label = c(
-    sprintf("DESeq2\nn = %d", length(ground_truth_deseq2)),
-    sprintf("edgeR\nn = %d", length(ground_truth_edger)),
-    sprintf("wilcoxon\nn = %d", length(ground_truth_wilcox))
-  ),
-  hjust = c(0.5, 0.5, 0.5),
-  stringsAsFactors = FALSE
+    x = c(-2.25, 2.25, 0),
+    y = c(2.55, 2.55, -2.95),
+    label = c(
+        sprintf("DESeq2\nn = %d", length(ground_truth_deseq2)),
+        sprintf("edgeR\nn = %d", length(ground_truth_edger)),
+        sprintf("wilcoxon\nn = %d", length(ground_truth_wilcox))
+    ),
+    hjust = c(0.5, 0.5, 0.5),
+    stringsAsFactors = FALSE
 )
 
 region_labels <- data.frame(
-  x = c(-2.1, 2.1, 0, 0, -0.95, 0.95, 0),
-  y = c(0.95, 0.95, -2.0, 1.45, -0.25, -0.25, 0.35),
-  label = as.character(region_counts),
-  stringsAsFactors = FALSE
+    x = c(-2.1, 2.1, 0, 0, -0.95, 0.95, 0),
+    y = c(0.95, 0.95, -2.0, 1.45, -0.25, -0.25, 0.35),
+    label = as.character(region_counts),
+    stringsAsFactors = FALSE
 )
 
 p_overlap <- ggplot() +
-  geom_polygon(
-    data = venn_circles,
-    aes(x = x, y = y, group = set, fill = set, color = set),
-    alpha = 0.22,
-    linewidth = 1.1
-  ) +
-  geom_text(
-    data = set_labels,
-    aes(x = x, y = y, label = label),
-    size = 4,
-    fontface = "bold",
-    lineheight = 1.05
-  ) +
-  geom_text(
-    data = region_labels,
-    aes(x = x, y = y, label = label),
-    size = 4.5,
-    fontface = "bold"
-  ) +
-  scale_fill_manual(values = method_color_map[c("DESeq2", "edgeR", "wilcoxon")], drop = FALSE) +
-  scale_color_manual(values = method_color_map[c("DESeq2", "edgeR", "wilcoxon")], drop = FALSE) +
-  coord_equal(xlim = c(-3.1, 3.1), ylim = c(-3.2, 3), clip = "off") +
-  labs(
-    title = paste0("DE overlap across methods (full data, padj < ", eval_padj_threshold, ", |logFC| >= 1)")
-  ) +
-  theme_void(base_size = 11) +
-  theme(
-    legend.position = "none",
-    plot.title = element_text(hjust = 0.5, face = "bold"),
-    plot.margin = margin(12, 12, 20, 12)
-  )
+    geom_polygon(
+        data = venn_circles,
+        aes(x = x, y = y, group = set, fill = set, color = set),
+        alpha = 0.22,
+        linewidth = 1.1
+    ) +
+    geom_text(
+        data = set_labels,
+        aes(x = x, y = y, label = label),
+        size = 4,
+        fontface = "bold",
+        lineheight = 1.05
+    ) +
+    geom_text(
+        data = region_labels,
+        aes(x = x, y = y, label = label),
+        size = 4.5,
+        fontface = "bold"
+    ) +
+    scale_fill_manual(values = method_color_map[c("DESeq2", "edgeR",
+        "wilcoxon")], drop = FALSE) +
+    scale_color_manual(values = method_color_map[c("DESeq2", "edgeR",
+        "wilcoxon")], drop = FALSE) +
+    coord_equal(xlim = c(-3.1, 3.1), ylim = c(-3.2, 3), clip = "off") +
+    labs(
+        title = paste0("DE overlap across methods (full data, padj < ",
+            eval_padj_threshold, ", |logFC| >= 1)")
+    ) +
+    theme_void(base_size = 11) +
+    theme(
+        legend.position = "none",
+        plot.title = element_text(hjust = 0.5, face = "bold"),
+        plot.margin = margin(12, 12, 20, 12)
+    )
 
 p_overlap
 ```
@@ -563,14 +600,14 @@ p_overlap
 ```{r plot-features}
 feature_ids <- head(deg_hits, 9)
 if (length(feature_ids) == 0) {
-  feature_ids <- rownames(assay(rec_de, "normCounts"))[1:9]
+    feature_ids <- rownames(assay(rec_de, "normCounts"))[1:9]
 }
 
 p_features <- recoRdseq.plotFeatures(
-  rec_de,
-  feature_ids = feature_ids,
-  color_by = group_col,
-  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
+    rec_de,
+    feature_ids = feature_ids,
+    color_by = group_col,
+    group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
 ) + theme(legend.position = "bottom")
 
 p_features
@@ -578,13 +615,13 @@ p_features
 
 ```{r plot-volcano}
 p_volcano <- recoRdseq.plot(
-  rec_de,
-  plot_types = "volcano",
-  color_by = group_col,
-  volcano_de_method = "DESeq2",
-  max_adjusted_p_value = 0.05,
-  min_abs_log2_fold_change = 0.5,
-  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
+    rec_de,
+    plot_types = "volcano",
+    color_by = group_col,
+    volcano_de_method = "DESeq2",
+    max_adjusted_p_value = 0.05,
+    min_abs_log2_fold_change = 0.5,
+    group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
 )$volcano
 
 p_volcano
@@ -592,14 +629,14 @@ p_volcano
 
 ```{r plot-heatmap}
 p_heatmap <- recoRdseq.plotHeatmap(
-  rec_de,
-  color_by = group_col,
-  heatmap_feature_source = "deg",
-  heatmap_de_methods = c("DESeq2", "edgeR"),
-  heatmap_combine_methods = "intersect",
-  heatmap_max_adjusted_p_value = 0.05,
-  heatmap_n_features = 30,
-  group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
+    rec_de,
+    color_by = group_col,
+    heatmap_feature_source = "deg",
+    heatmap_de_methods = c("DESeq2", "edgeR"),
+    heatmap_combine_methods = "intersect",
+    heatmap_max_adjusted_p_value = 0.05,
+    heatmap_n_features = 30,
+    group_color_map = if (is.null(group_color_map)) NULL else group_color_map[contrast_groups]
 )
 
 p_heatmap
@@ -620,7 +657,7 @@ sample_meta <- as.data.frame(colData(rec_de_input))
 starch_idx <- which(as.character(sample_meta[[group_col]]) == "Starch")
 chow_idx <- which(as.character(sample_meta[[group_col]]) == "Chow")
 if (length(starch_idx) == 0 || length(chow_idx) == 0) {
-  stop("Both Chow and Starch groups are required for this section.")
+    stop("Both Chow and Starch groups are required for this section.")
 }
 
 orig_lib_sizes <- colSums(counts_mat)
@@ -629,46 +666,50 @@ chow_samples <- colnames(counts_mat)[chow_idx]
 downsample_seeds <- seq_len(10)
 
 downsample_one_seed <- function(seed) {
-  set.seed(seed)
-  target_sizes_starch <- sample(5000L:10000L, size = length(starch_idx), replace = TRUE)
-  target_sizes_chow <- sample(25000L:40000L, size = length(chow_idx), replace = TRUE)
-  names(target_sizes_starch) <- starch_samples
-  names(target_sizes_chow) <- chow_samples
+    set.seed(seed)
+    target_sizes_starch <- sample(5000L:10000L, size = length(starch_idx),
+        replace = TRUE)
+    target_sizes_chow <- sample(25000L:40000L, size = length(chow_idx),
+        replace = TRUE)
+    names(target_sizes_starch) <- starch_samples
+    names(target_sizes_chow) <- chow_samples
 
-  down_counts_local <- counts_mat
-  for (sample_id in starch_samples) {
-    j <- match(sample_id, colnames(counts_mat))
-    gene_counts <- as.integer(round(counts_mat[, j]))
-    gene_counts[gene_counts < 0] <- 0L
-    this_lib <- sum(gene_counts)
-    if (this_lib == 0) {
-      down_counts_local[, j] <- 0L
-      next
+    down_counts_local <- counts_mat
+    for (sample_id in starch_samples) {
+        j <- match(sample_id, colnames(counts_mat))
+        gene_counts <- as.integer(round(counts_mat[, j]))
+        gene_counts[gene_counts < 0] <- 0L
+        this_lib <- sum(gene_counts)
+        if (this_lib == 0) {
+            down_counts_local[, j] <- 0L
+            next
+        }
+        this_target <- min(target_sizes_starch[[sample_id]], this_lib)
+        down_counts_local[, j] <- as.integer(stats::rmultinom(1,
+            size = this_target, prob = gene_counts)[, 1])
     }
-    this_target <- min(target_sizes_starch[[sample_id]], this_lib)
-    down_counts_local[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
-  }
 
-  for (sample_id in chow_samples) {
-    j <- match(sample_id, colnames(counts_mat))
-    gene_counts <- as.integer(round(counts_mat[, j]))
-    gene_counts[gene_counts < 0] <- 0L
-    this_lib <- sum(gene_counts)
-    if (this_lib == 0) {
-      down_counts_local[, j] <- 0L
-      next
+    for (sample_id in chow_samples) {
+        j <- match(sample_id, colnames(counts_mat))
+        gene_counts <- as.integer(round(counts_mat[, j]))
+        gene_counts[gene_counts < 0] <- 0L
+        this_lib <- sum(gene_counts)
+        if (this_lib == 0) {
+            down_counts_local[, j] <- 0L
+            next
+        }
+        this_target <- min(target_sizes_chow[[sample_id]], this_lib)
+        down_counts_local[, j] <- as.integer(stats::rmultinom(1,
+            size = this_target, prob = gene_counts)[, 1])
     }
-    this_target <- min(target_sizes_chow[[sample_id]], this_lib)
-    down_counts_local[, j] <- as.integer(stats::rmultinom(1, size = this_target, prob = gene_counts)[, 1])
-  }
 
-  list(
-    seed = seed,
-    down_counts = down_counts_local,
-    target_sizes_starch = target_sizes_starch,
-    target_sizes_chow = target_sizes_chow,
-    down_lib_sizes = colSums(down_counts_local)
-  )
+    list(
+        seed = seed,
+        down_counts = down_counts_local,
+        target_sizes_starch = target_sizes_starch,
+        target_sizes_chow = target_sizes_chow,
+        down_lib_sizes = colSums(down_counts_local)
+    )
 }
 
 downsample_runs <- lapply(downsample_seeds, downsample_one_seed)
@@ -682,55 +723,67 @@ target_sizes_starch <- downsample_reference$target_sizes_starch
 target_sizes_chow <- downsample_reference$target_sizes_chow
 
 summarize_downsample_group <- function(sample_ids, target_field) {
-  target_mat <- do.call(
-    rbind,
-    lapply(downsample_runs, function(run) as.integer(run[[target_field]][sample_ids]))
-  )
-  down_mat <- do.call(
-    rbind,
-    lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[sample_ids]))
-  )
+    target_mat <- do.call(
+        rbind,
+        lapply(downsample_runs,
+            function(run) as.integer(run[[target_field]][sample_ids]))
+    )
+    down_mat <- do.call(
+        rbind,
+        lapply(downsample_runs,
+            function(run) as.integer(run$down_lib_sizes[sample_ids]))
+    )
 
-  data.frame(
-    sample = sample_ids,
-    original_library = as.integer(orig_lib_sizes[sample_ids]),
-    mean_target_library = round(colMeans(target_mat), 1),
-    min_target_library = apply(target_mat, 2, min),
-    max_target_library = apply(target_mat, 2, max),
-    mean_downsampled_library = round(colMeans(down_mat), 1),
-    min_downsampled_library = apply(down_mat, 2, min),
-    max_downsampled_library = apply(down_mat, 2, max),
-    stringsAsFactors = FALSE
-  )
+    data.frame(
+        sample = sample_ids,
+        original_library = as.integer(orig_lib_sizes[sample_ids]),
+        mean_target_library = round(colMeans(target_mat), 1),
+        min_target_library = apply(target_mat, 2, min),
+        max_target_library = apply(target_mat, 2, max),
+        mean_downsampled_library = round(colMeans(down_mat), 1),
+        min_downsampled_library = apply(down_mat, 2, min),
+        max_downsampled_library = apply(down_mat, 2, max),
+        stringsAsFactors = FALSE
+    )
 }
 
-starch_downsample_summary <- summarize_downsample_group(starch_samples, "target_sizes_starch")
+starch_downsample_summary <- summarize_downsample_group(starch_samples,
+    "target_sizes_starch")
 knitr::kable(
-  starch_downsample_summary,
-  caption = "Starch downsampling summary across 10 independent seeds"
+    starch_downsample_summary,
+    caption = "Starch downsampling summary across 10 independent seeds"
 )
 
 starch_downsampled_library <- unlist(
-  lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[starch_samples])),
-  use.names = FALSE
+    lapply(downsample_runs,
+        function(run) as.integer(run$down_lib_sizes[starch_samples])),
+    use.names = FALSE
 )
-cat("Across 10 seeds, downsampled Starch library mean:", round(mean(starch_downsampled_library), 1), "\n")
-cat("Across 10 seeds, downsampled Starch library min:", min(starch_downsampled_library), "\n")
-cat("Across 10 seeds, downsampled Starch library max:", max(starch_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Starch library mean:",
+    round(mean(starch_downsampled_library), 1), "\n")
+cat("Across 10 seeds, downsampled Starch library min:",
+    min(starch_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Starch library max:",
+    max(starch_downsampled_library), "\n")
 
-chow_downsample_summary <- summarize_downsample_group(chow_samples, "target_sizes_chow")
+chow_downsample_summary <- summarize_downsample_group(chow_samples,
+    "target_sizes_chow")
 knitr::kable(
-  chow_downsample_summary,
-  caption = "Chow downsampling summary across 10 independent seeds"
+    chow_downsample_summary,
+    caption = "Chow downsampling summary across 10 independent seeds"
 )
 
 chow_downsampled_library <- unlist(
-  lapply(downsample_runs, function(run) as.integer(run$down_lib_sizes[chow_samples])),
-  use.names = FALSE
+    lapply(downsample_runs,
+        function(run) as.integer(run$down_lib_sizes[chow_samples])),
+    use.names = FALSE
 )
-cat("Across 10 seeds, downsampled Chow library mean:", round(mean(chow_downsampled_library), 1), "\n")
-cat("Across 10 seeds, downsampled Chow library min:", min(chow_downsampled_library), "\n")
-cat("Across 10 seeds, downsampled Chow library max:", max(chow_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Chow library mean:",
+    round(mean(chow_downsampled_library), 1), "\n")
+cat("Across 10 seeds, downsampled Chow library min:",
+    min(chow_downsampled_library), "\n")
+cat("Across 10 seeds, downsampled Chow library max:",
+    max(chow_downsampled_library), "\n")
 ```
 
 Using the first downsampled replicate (seed 1) as a representative example,
@@ -738,60 +791,63 @@ compare `rlog` and `vst` to inspect which transformation better aligns
 group-level distributions.
 
 ```{r distribution_downsampled}
-
 rec_downsampled <- rec_de_input
 assays(rec_downsampled)[["genomeCounts"]] <- down_counts
 
 rec_norm_downsampled_rlog <- recoRdseq.transform(
-  rec_downsampled,
-  method = "rlog",
-  normalize_by = group_col
+    rec_downsampled,
+    method = "rlog",
+    normalize_by = group_col
 )
 rec_norm_downsampled_vst <- recoRdseq.transform(
-  rec_downsampled,
-  method = "vst",
-  normalize_by = group_col
+    rec_downsampled,
+    method = "vst",
+    normalize_by = group_col
 )
 
 make_density_df <- function(rec_obj, method_label) {
-  norm_counts <- as.matrix(assay(rec_obj, "normCounts"))
-  group_values <- as.character(colData(rec_obj)[[group_col]])
-  group_levels_local <- unique(group_values)
-  out <- data.frame(group = character(0), gene_median = numeric(0), method = character(0), stringsAsFactors = FALSE)
-  for (grp in group_levels_local) {
-    grp_idx <- which(group_values == grp)
-    grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
-    out <- rbind(
-      out,
-      data.frame(group = grp, gene_median = grp_medians, method = method_label, stringsAsFactors = FALSE)
-    )
-  }
-  out
+    norm_counts <- as.matrix(assay(rec_obj, "normCounts"))
+    group_values <- as.character(colData(rec_obj)[[group_col]])
+    group_levels_local <- unique(group_values)
+    out <- data.frame(group = character(0), gene_median = numeric(0),
+        method = character(0), stringsAsFactors = FALSE)
+    for (grp in group_levels_local) {
+        grp_idx <- which(group_values == grp)
+        grp_medians <- rowMedians(norm_counts[, grp_idx, drop = FALSE])
+        out <- rbind(
+            out,
+            data.frame(group = grp, gene_median = grp_medians,
+                method = method_label, stringsAsFactors = FALSE)
+        )
+    }
+    out
 }
 
 density_df <- rbind(
-  make_density_df(rec_norm_downsampled_rlog, "rlog"),
-  make_density_df(rec_norm_downsampled_vst, "vst")
+    make_density_df(rec_norm_downsampled_rlog, "rlog"),
+    make_density_df(rec_norm_downsampled_vst, "vst")
 )
-density_df$group <- factor(density_df$group, levels = unique(as.character(colData(rec_de_input)[[group_col]])))
+density_df$group <- factor(density_df$group,
+    levels = unique(as.character(colData(rec_de_input)[[group_col]])))
 density_df$method <- factor(density_df$method, levels = c("rlog", "vst"))
 
-p_density <- ggplot(density_df, aes(x = gene_median, color = group, fill = group)) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
-  facet_wrap(~method, ncol = 1, scales="free") +
-  labs(
-    x = "Median normalized count per gene",
-    y = "Density",
-    color = group_col,
-    fill = group_col,
-    title = "Downsampled data: rlog vs vst normalized gene median distributions"
-  ) +
-  theme_bw(base_size = 11)
+p_density <- ggplot(density_df, aes(x = gene_median, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.15, linewidth = 0.8) +
+    facet_wrap(~method, ncol = 1, scales = "free") +
+    labs(
+        x = "Median normalized count per gene",
+        y = "Density",
+        color = group_col,
+        fill = group_col,
+        title = "Downsampled data: rlog vs vst normalized gene median distributions"
+    ) +
+    theme_bw(base_size = 11)
 
 if (!is.null(group_color_map)) {
-  p_density <- p_density +
-    scale_color_manual(values = group_color_map, drop = FALSE) +
-    scale_fill_manual(values = group_color_map, drop = FALSE)
+    p_density <- p_density +
+        scale_color_manual(values = group_color_map, drop = FALSE) +
+        scale_fill_manual(values = group_color_map, drop = FALSE)
 }
 
 p_density
@@ -804,7 +860,6 @@ performance differences primarily reflect downsampling effects rather than a
 single stochastic draw.
 
 ```{r de-downsampled-all-methods}
-
 ground_truth_size <- length(ground_truth_intersect)
 true_negative_pool <- max(0L, nrow(rec_de_input) - ground_truth_size)
 method_levels <- c("DESeq2", "edgeR", "wilcoxon")
@@ -813,96 +868,98 @@ eval_rows <- vector("list", length(downsample_runs) * length(method_levels))
 eval_row_idx <- 1L
 
 for (run in downsample_runs) {
-  rec_downsampled_seed <- rec_de_input
-  assays(rec_downsampled_seed)[["genomeCounts"]] <- run$down_counts
+    rec_downsampled_seed <- rec_de_input
+    assays(rec_downsampled_seed)[["genomeCounts"]] <- run$down_counts
 
-  rec_downsampled_de <- recoRdseq.DE(
-    rec_downsampled_seed,
-    model_design = paste0("~", group_col),
-    de_methods = method_levels,
-    compare_by = group_col,
-    deseq2_test = "Wald",
-    wilcoxon_exclude_percentile = 75,
-    wilcoxon_n_permutations = 1000,
-    wilcoxon_permutation_seed = run$seed
-  )
-
-  deg_by_method <- list(
-    DESeq2 = recoRdseq.filterDEG(
-      rec_downsampled_de,
-      de_methods = "DESeq2",
-      max_adjusted_p_value = eval_padj_threshold,
-      min_abs_log2_fold_change = 1
-    ),
-    edgeR = recoRdseq.filterDEG(
-      rec_downsampled_de,
-      de_methods = "edgeR",
-      max_adjusted_p_value = eval_padj_threshold,
-      min_abs_log2_fold_change = 1
-    ),
-    wilcoxon = recoRdseq.filterDEG(
-      rec_downsampled_de,
-      de_methods = "wilcoxon",
-      max_adjusted_p_value = eval_padj_threshold,
-      min_abs_log2_fold_change = 1
+    rec_downsampled_de <- recoRdseq.DE(
+        rec_downsampled_seed,
+        model_design = paste0("~", group_col),
+        de_methods = method_levels,
+        compare_by = group_col,
+        deseq2_test = "Wald",
+        wilcoxon_exclude_percentile = 75,
+        wilcoxon_n_permutations = 1000,
+        wilcoxon_permutation_seed = run$seed
     )
-  )
 
-  for (method_name in method_levels) {
-    called_features <- deg_by_method[[method_name]]
-    called_n <- length(called_features)
-    tp <- length(intersect(called_features, ground_truth_intersect))
-    fp <- length(setdiff(called_features, ground_truth_intersect))
-    fn <- length(setdiff(ground_truth_intersect, called_features))
-
-    eval_rows[[eval_row_idx]] <- data.frame(
-      seed = run$seed,
-      method = method_name,
-      ground_truth = ground_truth_size,
-      called = called_n,
-      true_positive = tp,
-      false_positive = fp,
-      false_negative = fn,
-      precision = ifelse(called_n == 0, NA_real_, tp / called_n),
-      recall = ifelse(ground_truth_size == 0, NA_real_, tp / ground_truth_size),
-      false_positive_rate = ifelse(true_negative_pool == 0, NA_real_, fp / true_negative_pool),
-      stringsAsFactors = FALSE
+    deg_by_method <- list(
+        DESeq2 = recoRdseq.filterDEG(
+            rec_downsampled_de,
+            de_methods = "DESeq2",
+            max_adjusted_p_value = eval_padj_threshold,
+            min_abs_log2_fold_change = 1
+        ),
+        edgeR = recoRdseq.filterDEG(
+            rec_downsampled_de,
+            de_methods = "edgeR",
+            max_adjusted_p_value = eval_padj_threshold,
+            min_abs_log2_fold_change = 1
+        ),
+        wilcoxon = recoRdseq.filterDEG(
+            rec_downsampled_de,
+            de_methods = "wilcoxon",
+            max_adjusted_p_value = eval_padj_threshold,
+            min_abs_log2_fold_change = 1
+        )
     )
-    eval_row_idx <- eval_row_idx + 1L
-  }
+
+    for (method_name in method_levels) {
+        called_features <- deg_by_method[[method_name]]
+        called_n <- length(called_features)
+        tp <- length(intersect(called_features, ground_truth_intersect))
+        fp <- length(setdiff(called_features, ground_truth_intersect))
+        fn <- length(setdiff(ground_truth_intersect, called_features))
+
+        eval_rows[[eval_row_idx]] <- data.frame(
+            seed = run$seed,
+            method = method_name,
+            ground_truth = ground_truth_size,
+            called = called_n,
+            true_positive = tp,
+            false_positive = fp,
+            false_negative = fn,
+            precision = ifelse(called_n == 0, NA_real_, tp / called_n),
+            recall = ifelse(ground_truth_size == 0, NA_real_,
+                tp / ground_truth_size),
+            false_positive_rate = ifelse(true_negative_pool == 0, NA_real_,
+                fp / true_negative_pool),
+            stringsAsFactors = FALSE
+        )
+        eval_row_idx <- eval_row_idx + 1L
+    }
 }
 
 mean_or_na <- function(x, digits = NULL) {
-  x <- x[is.finite(x)]
-  if (!length(x)) {
-    return(NA_real_)
-  }
-  out <- mean(x)
-  if (is.null(digits)) {
-    out
-  } else {
-    round(out, digits)
-  }
+    x <- x[is.finite(x)]
+    if (!length(x)) {
+        return(NA_real_)
+    }
+    out <- mean(x)
+    if (is.null(digits)) {
+        out
+    } else {
+        round(out, digits)
+    }
 }
 
 eval_table <- do.call(rbind, eval_rows)
 eval_summary <- do.call(
-  rbind,
-  lapply(
-    method_levels,
-    function(method_name) {
-      df <- eval_table[eval_table$method == method_name, , drop = FALSE]
-      data.frame(
-        method = method_name,
-        mean_called = round(mean(df$called), 1),
-        mean_true_positive = round(mean(df$true_positive), 1),
-        mean_false_positive = round(mean(df$false_positive), 1),
-        mean_precision = mean_or_na(df$precision, digits = 3),
-        mean_recall = mean_or_na(df$recall, digits = 3),
-        stringsAsFactors = FALSE
-      )
-    }
-  )
+    rbind,
+    lapply(
+        method_levels,
+        function(method_name) {
+            df <- eval_table[eval_table$method == method_name, , drop = FALSE]
+            data.frame(
+                method = method_name,
+                mean_called = round(mean(df$called), 1),
+                mean_true_positive = round(mean(df$true_positive), 1),
+                mean_false_positive = round(mean(df$false_positive), 1),
+                mean_precision = mean_or_na(df$precision, digits = 3),
+                mean_recall = mean_or_na(df$recall, digits = 3),
+                stringsAsFactors = FALSE
+            )
+        }
+    )
 )
 ```
 
@@ -911,143 +968,148 @@ truth defined as `DESeq2 ∩ edgeR ∩ wilcoxon`.
 
 ```{r tp-fp-evaluation}
 knitr::kable(
-  eval_summary,
-  digits = 3,
-  caption = paste0(
-    "Mean TP/FP evaluation across 10 downsampled seeds ",
-    "(shared full-data DESeq2 ∩ edgeR ∩ wilcoxon ground truth, padj < ",
-    eval_padj_threshold,
-    ", |logFC| >= 1)"
-  )
+    eval_summary,
+    digits = 3,
+    caption = paste0(
+        "Mean TP/FP evaluation across 10 downsampled seeds ",
+        "(shared full-data DESeq2 ∩ edgeR ∩ wilcoxon ground truth, padj < ",
+        eval_padj_threshold,
+        ", |logFC| >= 1)"
+    )
 )
 
 eval_long <- data.frame(
-  seed = rep(eval_table$seed, times = 2),
-  method = rep(eval_table$method, times = 2),
-  metric = rep(c("true_positive", "false_positive"), each = nrow(eval_table)),
-  n_features = c(eval_table$true_positive, eval_table$false_positive),
-  stringsAsFactors = FALSE
+    seed = rep(eval_table$seed, times = 2),
+    method = rep(eval_table$method, times = 2),
+    metric = rep(c("true_positive", "false_positive"), each = nrow(eval_table)),
+    n_features = c(eval_table$true_positive, eval_table$false_positive),
+    stringsAsFactors = FALSE
 )
 eval_long$seed <- factor(eval_long$seed, levels = downsample_seeds)
 eval_long$method <- factor(eval_long$method, levels = method_levels)
 eval_long$metric <- factor(
-  eval_long$metric,
-  levels = c("true_positive", "false_positive"),
-  labels = c("True positive", "False positive")
+    eval_long$metric,
+    levels = c("true_positive", "false_positive"),
+    labels = c("True positive", "False positive")
 )
 
 eval_bar_summary <- do.call(
-  rbind,
-  lapply(
-    method_levels,
-    function(method_name) {
-      do.call(
-        rbind,
-        lapply(
-          levels(eval_long$metric),
-          function(metric_name) {
-            values <- eval_long$n_features[
-              eval_long$method == method_name & eval_long$metric == metric_name
-            ]
-            data.frame(
-              method = method_name,
-              metric = metric_name,
-              mean_n_features = mean(values),
-              se_n_features = stats::sd(values) / sqrt(length(values)),
-              stringsAsFactors = FALSE
+    rbind,
+    lapply(
+        method_levels,
+        function(method_name) {
+            do.call(
+                rbind,
+                lapply(
+                    levels(eval_long$metric),
+                    function(metric_name) {
+                        values <- eval_long$n_features[
+                            eval_long$method == method_name & eval_long$metric == metric_name
+                        ]
+                        data.frame(
+                            method = method_name,
+                            metric = metric_name,
+                            mean_n_features = mean(values),
+                            se_n_features = stats::sd(values) / sqrt(length(values)),
+                            stringsAsFactors = FALSE
+                        )
+                    }
+                )
             )
-          }
-        )
-      )
-    }
-  )
+        }
+    )
 )
-eval_bar_summary$method <- factor(eval_bar_summary$method, levels = method_levels)
-eval_bar_summary$metric <- factor(eval_bar_summary$metric, levels = levels(eval_long$metric))
+eval_bar_summary$method <- factor(eval_bar_summary$method,
+    levels = method_levels)
+eval_bar_summary$metric <- factor(eval_bar_summary$metric,
+    levels = levels(eval_long$metric))
 dodge_width <- 0.75
 
-p_eval <- ggplot(eval_bar_summary, aes(x = method, y = mean_n_features, fill = metric)) +
-  geom_col(position = position_dodge(width = dodge_width), width = 0.65) +
-  geom_errorbar(
-    aes(
-      ymin = pmax(0, mean_n_features - se_n_features),
-      ymax = mean_n_features + se_n_features
-    ),
-    position = position_dodge(width = dodge_width),
-    width = 0.2
-  ) +
-  labs(
-    x = NULL,
-    y = "Mean number of features (+/- SE)",
-    fill = NULL,
-    title = "Downsampled Starch: mean true positives vs false positives across 10 seeds"
-  ) +
-  scale_fill_manual(values = c("True positive" = "#42bb7f", "False positive" = "#ed915c")) +
-  theme_bw(base_size = 11)
+p_eval <- ggplot(eval_bar_summary, aes(x = method, y = mean_n_features,
+    fill = metric)) +
+    geom_col(position = position_dodge(width = dodge_width), width = 0.65) +
+    geom_errorbar(
+        aes(
+            ymin = pmax(0, mean_n_features - se_n_features),
+            ymax = mean_n_features + se_n_features
+        ),
+        position = position_dodge(width = dodge_width),
+        width = 0.2
+    ) +
+    labs(
+        x = NULL,
+        y = "Mean number of features (+/- SE)",
+        fill = NULL,
+        title = "Downsampled Starch: mean true positives vs false positives across 10 seeds"
+    ) +
+    scale_fill_manual(values = c("True positive" = "#42bb7f",
+        "False positive" = "#ed915c")) +
+    theme_bw(base_size = 11)
 
 p_eval
 
 eval_roc_df <- eval_table[
-  is.finite(eval_table$false_positive_rate) & is.finite(eval_table$recall),
-  ,
-  drop = FALSE
+    is.finite(eval_table$false_positive_rate) & is.finite(eval_table$recall), ,
+    drop = FALSE
 ]
 fpr_limits <- c(0, 0.02)
 eval_roc_summary_list <- Filter(
-  Negate(is.null),
-  lapply(
-    method_levels,
-    function(method_name) {
-      df <- eval_roc_df[eval_roc_df$method == method_name, , drop = FALSE]
-      if (nrow(df) == 0) {
-        return(NULL)
-      }
-      data.frame(
-        method = method_name,
-        false_positive_rate = mean(df$false_positive_rate),
-        true_positive_rate = mean(df$recall),
-        stringsAsFactors = FALSE
-      )
-    }
-  )
+    Negate(is.null),
+    lapply(
+        method_levels,
+        function(method_name) {
+            df <- eval_roc_df[eval_roc_df$method == method_name, , drop = FALSE]
+            if (nrow(df) == 0) {
+                return(NULL)
+            }
+            data.frame(
+                method = method_name,
+                false_positive_rate = mean(df$false_positive_rate),
+                true_positive_rate = mean(df$recall),
+                stringsAsFactors = FALSE
+            )
+        }
+    )
 )
 if (length(eval_roc_summary_list) == 0) {
-  eval_roc_summary <- data.frame(
-    method = character(0),
-    false_positive_rate = numeric(0),
-    true_positive_rate = numeric(0),
-    stringsAsFactors = FALSE
-  )
+    eval_roc_summary <- data.frame(
+        method = character(0),
+        false_positive_rate = numeric(0),
+        true_positive_rate = numeric(0),
+        stringsAsFactors = FALSE
+    )
 } else {
-  eval_roc_summary <- do.call(rbind, eval_roc_summary_list)
+    eval_roc_summary <- do.call(rbind, eval_roc_summary_list)
 }
-p_eval_roc <- ggplot(eval_roc_df, aes(x = false_positive_rate, y = recall, color = method)) +
-  geom_point(size = 2.8, alpha = 0.8) +
-  geom_point(
-    data = eval_roc_summary,
-    aes(x = false_positive_rate, y = true_positive_rate, color = method),
-    shape = 4,
-    size = 4.5,
-    stroke = 1.2,
-    inherit.aes = FALSE
-  ) +
-  geom_text(
-    data = eval_roc_summary,
-    aes(x = false_positive_rate, y = true_positive_rate, label = method, color = method),
-    nudge_y = 0.03,
-    show.legend = FALSE,
-    size = 3.3,
-    inherit.aes = FALSE
-  ) +
-  coord_cartesian(xlim = fpr_limits, ylim = c(0, 1)) +
-  labs(
-    x = "False positive rate",
-    y = "True positive rate",
-    color = "Method",
-    title = "Downsampled Starch: ROC (TPR vs FPR) across 10 seeds"
-  ) +
-  scale_color_manual(values = method_color_map) +
-  theme_bw(base_size = 11)
+p_eval_roc <- ggplot(eval_roc_df, aes(x = false_positive_rate, y = recall,
+    color = method)) +
+    geom_point(size = 2.8, alpha = 0.8) +
+    geom_point(
+        data = eval_roc_summary,
+        aes(x = false_positive_rate, y = true_positive_rate, color = method),
+        shape = 4,
+        size = 4.5,
+        stroke = 1.2,
+        inherit.aes = FALSE
+    ) +
+    geom_text(
+        data = eval_roc_summary,
+        aes(x = false_positive_rate, y = true_positive_rate, label = method,
+            color = method),
+        nudge_y = 0.03,
+        show.legend = FALSE,
+        size = 3.3,
+        inherit.aes = FALSE
+    ) +
+    coord_cartesian(xlim = fpr_limits, ylim = c(0, 1)) +
+    labs(
+        x = "False positive rate",
+        y = "True positive rate",
+        color = "Method",
+        title = "Downsampled Starch: ROC (TPR vs FPR) across 10 seeds"
+    ) +
+    scale_color_manual(values = method_color_map) +
+    theme_bw(base_size = 11)
 
 p_eval_roc
 ```
@@ -1093,51 +1155,59 @@ set.seed(911)
 groups_signal <- c(rep("A", n_group_A), rep("B", n_group_B))
 gene_ids_signal <- paste0("gene", seq_len(n_genes))
 sample_ids_signal <- paste0("s", seq_len(length(groups_signal)))
-de_idx_signal <- sample(seq_len(n_genes), size = max(1L, round(prop_de * n_genes)))
+de_idx_signal <- sample(seq_len(n_genes), size = max(1L,
+    round(prop_de * n_genes)))
 truth_signal <- gene_ids_signal[de_idx_signal]
 null_idx_signal <- setdiff(seq_len(n_genes), de_idx_signal)
 
 base_mu_signal <- rlnorm(n_genes, meanlog = 2.0, sdlog = 0.9)
 lib_factors_signal <- c(
-  rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
-  2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
+    rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
+    2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
 )
 effect_signal <- matrix(1, nrow = n_genes, ncol = length(groups_signal))
 effect_signal[de_idx_signal, groups_signal == "B"] <- 2^rnorm(
-  length(de_idx_signal),
-  mean = effect_log2_mean,
-  sd = effect_log2_sd
+    length(de_idx_signal),
+    mean = effect_log2_mean,
+    sd = effect_log2_sd
 )
 sample_noise_signal <- matrix(
-  rlnorm(n_genes * length(groups_signal), meanlog = 0, sdlog = 0.35),
-  nrow = n_genes
+    rlnorm(n_genes * length(groups_signal), meanlog = 0, sdlog = 0.35),
+    nrow = n_genes
 )
-mu_signal <- outer(base_mu_signal, lib_factors_signal) * effect_signal * sample_noise_signal
+mu_signal <- outer(base_mu_signal,
+    lib_factors_signal) * effect_signal * sample_noise_signal
 counts_signal <- matrix(
-  rpois(n_genes * length(groups_signal), lambda = pmax(as.vector(mu_signal), 1e-6)),
-  nrow = n_genes
+    rpois(n_genes * length(groups_signal), lambda = pmax(as.vector(mu_signal),
+        1e-6)),
+    nrow = n_genes
 )
 
 gene_drop_signal <- rbeta(n_genes, shape1 = 1.8, shape2 = 4.2)
 sample_drop_shift_signal <- ifelse(groups_signal == "A", 0.08, -0.05)
 drop_prob_signal <- pmin(
-  0.95,
-  pmax(
-    0.01,
-    outer(gene_drop_signal, rep(1, length(groups_signal))) +
-      matrix(sample_drop_shift_signal, nrow = n_genes, ncol = length(groups_signal), byrow = TRUE)
-  )
+    0.95,
+    pmax(
+        0.01,
+        outer(gene_drop_signal, rep(1, length(groups_signal))) +
+            matrix(sample_drop_shift_signal, nrow = n_genes,
+                ncol = length(groups_signal), byrow = TRUE)
+    )
 )
 drops_signal <- matrix(
-  rbinom(n_genes * length(groups_signal), size = 1, prob = as.vector(drop_prob_signal)),
-  nrow = n_genes
+    rbinom(n_genes * length(groups_signal), size = 1,
+        prob = as.vector(drop_prob_signal)),
+    nrow = n_genes
 )
 counts_signal[drops_signal == 1] <- 0L
 anchors_signal <- seq_len(min(150, n_genes))
 counts_signal[anchors_signal, ] <- pmax(counts_signal[anchors_signal, ], 1L)
 outlier_sample_signal <- sample(which(groups_signal == "B"), size = 1)
-contam_signal <- sample(null_idx_signal, size = max(1L, round(outlier_frac * length(null_idx_signal))))
-counts_signal[contam_signal, outlier_sample_signal] <- counts_signal[contam_signal, outlier_sample_signal] * outlier_multiplier
+contam_signal <- sample(null_idx_signal, size = max(1L,
+    round(outlier_frac * length(null_idx_signal))))
+counts_signal[contam_signal,
+    outlier_sample_signal] <- counts_signal[contam_signal,
+    outlier_sample_signal] * outlier_multiplier
 storage.mode(counts_signal) <- "integer"
 rownames(counts_signal) <- gene_ids_signal
 colnames(counts_signal) <- sample_ids_signal
@@ -1153,140 +1223,151 @@ null_idx_null <- seq_len(n_genes)
 
 base_mu_null <- rlnorm(n_genes, meanlog = 2.0, sdlog = 0.9)
 lib_factors_null <- c(
-  rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
-  2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
+    rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
+    2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
 )
 sample_noise_null <- matrix(
-  rlnorm(n_genes * length(groups_null), meanlog = 0, sdlog = 0.35),
-  nrow = n_genes
+    rlnorm(n_genes * length(groups_null), meanlog = 0, sdlog = 0.35),
+    nrow = n_genes
 )
 mu_null <- outer(base_mu_null, lib_factors_null) * sample_noise_null
 counts_null <- matrix(
-  rpois(n_genes * length(groups_null), lambda = pmax(as.vector(mu_null), 1e-6)),
-  nrow = n_genes
+    rpois(n_genes * length(groups_null), lambda = pmax(as.vector(mu_null),
+        1e-6)),
+    nrow = n_genes
 )
 
 gene_drop_null <- rbeta(n_genes, shape1 = 1.8, shape2 = 4.2)
 sample_drop_shift_null <- ifelse(groups_null == "A", 0.08, -0.05)
 drop_prob_null <- pmin(
-  0.95,
-  pmax(
-    0.01,
-    outer(gene_drop_null, rep(1, length(groups_null))) +
-      matrix(sample_drop_shift_null, nrow = n_genes, ncol = length(groups_null), byrow = TRUE)
-  )
+    0.95,
+    pmax(
+        0.01,
+        outer(gene_drop_null, rep(1, length(groups_null))) +
+            matrix(sample_drop_shift_null, nrow = n_genes,
+                ncol = length(groups_null), byrow = TRUE)
+    )
 )
 drops_null <- matrix(
-  rbinom(n_genes * length(groups_null), size = 1, prob = as.vector(drop_prob_null)),
-  nrow = n_genes
+    rbinom(n_genes * length(groups_null), size = 1,
+        prob = as.vector(drop_prob_null)),
+    nrow = n_genes
 )
 counts_null[drops_null == 1] <- 0L
 anchors_null <- seq_len(min(150, n_genes))
 counts_null[anchors_null, ] <- pmax(counts_null[anchors_null, ], 1L)
 outlier_sample_null <- sample(which(groups_null == "B"), size = 1)
-contam_null <- sample(null_idx_null, size = max(1L, round(outlier_frac * length(null_idx_null))))
-counts_null[contam_null, outlier_sample_null] <- counts_null[contam_null, outlier_sample_null] * outlier_multiplier
+contam_null <- sample(null_idx_null, size = max(1L,
+    round(outlier_frac * length(null_idx_null))))
+counts_null[contam_null, outlier_sample_null] <- counts_null[contam_null,
+    outlier_sample_null] * outlier_multiplier
 storage.mode(counts_null) <- "integer"
 rownames(counts_null) <- gene_ids_null
 colnames(counts_null) <- sample_ids_null
 
 # Sample-level QC summary (library size and zero fraction).
 sample_qc_signal <- data.frame(
-  scenario = "signal_plus_outliers",
-  sample = colnames(counts_signal),
-  group = groups_signal,
-  library_size = colSums(counts_signal),
-  zero_fraction = colMeans(counts_signal == 0),
-  stringsAsFactors = FALSE
+    scenario = "signal_plus_outliers",
+    sample = colnames(counts_signal),
+    group = groups_signal,
+    library_size = colSums(counts_signal),
+    zero_fraction = colMeans(counts_signal == 0),
+    stringsAsFactors = FALSE
 )
 sample_qc_null <- data.frame(
-  scenario = "global_null",
-  sample = colnames(counts_null),
-  group = groups_null,
-  library_size = colSums(counts_null),
-  zero_fraction = colMeans(counts_null == 0),
-  stringsAsFactors = FALSE
+    scenario = "global_null",
+    sample = colnames(counts_null),
+    group = groups_null,
+    library_size = colSums(counts_null),
+    zero_fraction = colMeans(counts_null == 0),
+    stringsAsFactors = FALSE
 )
 sample_qc <- rbind(sample_qc_signal, sample_qc_null)
 
 sample_qc_long <- rbind(
-  data.frame(
-    scenario = sample_qc$scenario,
-    sample = sample_qc$sample,
-    group = sample_qc$group,
-    metric = "library_size",
-    value = sample_qc$library_size,
-    stringsAsFactors = FALSE
-  ),
-  data.frame(
-    scenario = sample_qc$scenario,
-    sample = sample_qc$sample,
-    group = sample_qc$group,
-    metric = "zero_fraction",
-    value = sample_qc$zero_fraction,
-    stringsAsFactors = FALSE
-  )
+    data.frame(
+        scenario = sample_qc$scenario,
+        sample = sample_qc$sample,
+        group = sample_qc$group,
+        metric = "library_size",
+        value = sample_qc$library_size,
+        stringsAsFactors = FALSE
+    ),
+    data.frame(
+        scenario = sample_qc$scenario,
+        sample = sample_qc$sample,
+        group = sample_qc$group,
+        metric = "zero_fraction",
+        value = sample_qc$zero_fraction,
+        stringsAsFactors = FALSE
+    )
 )
 sample_qc_long$scenario <- factor(
-  sample_qc_long$scenario,
-  levels = c("signal_plus_outliers", "global_null")
+    sample_qc_long$scenario,
+    levels = c("signal_plus_outliers", "global_null")
 )
-sample_qc_long$metric <- factor(sample_qc_long$metric, levels = c("library_size", "zero_fraction"))
+sample_qc_long$metric <- factor(sample_qc_long$metric,
+    levels = c("library_size", "zero_fraction"))
 sample_qc_long$group <- factor(sample_qc_long$group, levels = c("A", "B"))
 
-p_sim_sample_qc <- ggplot(sample_qc_long, aes(x = group, y = value, fill = group)) +
-  geom_boxplot(alpha = 0.85, width = 0.65, outlier.shape = NA) +
-  geom_jitter(width = 0.12, alpha = 0.7, size = 1.8) +
-  facet_grid(metric ~ scenario, scales = "free_y") +
-  scale_fill_manual(values = sim_group_colors) +
-  labs(
-    x = "Synthetic group",
-    y = NULL,
-    title = "Synthetic sample-level QC: library size and sparsity"
-  ) +
-  theme_bw(base_size = 11) +
-  theme(legend.position = "none")
+p_sim_sample_qc <- ggplot(sample_qc_long, aes(x = group, y = value,
+    fill = group)) +
+    geom_boxplot(alpha = 0.85, width = 0.65, outlier.shape = NA) +
+    geom_jitter(width = 0.12, alpha = 0.7, size = 1.8) +
+    facet_grid(metric ~ scenario, scales = "free_y") +
+    scale_fill_manual(values = sim_group_colors) +
+    labs(
+        x = "Synthetic group",
+        y = NULL,
+        title = "Synthetic sample-level QC: library size and sparsity"
+    ) +
+    theme_bw(base_size = 11) +
+    theme(legend.position = "none")
 
 # Distribution plot for the illustrative signal replicate.
 signal_dist_df <- data.frame(
-  log1p_count = log1p(as.vector(counts_signal)),
-  group = factor(rep(groups_signal, each = n_genes), levels = c("A", "B")),
-  stringsAsFactors = FALSE
+    log1p_count = log1p(as.vector(counts_signal)),
+    group = factor(rep(groups_signal, each = n_genes), levels = c("A", "B")),
+    stringsAsFactors = FALSE
 )
-p_sim_signal_dist <- ggplot(signal_dist_df, aes(x = log1p_count, color = group, fill = group)) +
-  geom_density(alpha = 0.2, linewidth = 0.9) +
-  scale_color_manual(values = sim_group_colors) +
-  scale_fill_manual(values = sim_group_colors) +
-  labs(
-    x = "log1p(count)",
-    y = "Density",
-    title = "Illustrative synthetic signal replicate: count distributions"
-  ) +
-  theme_bw(base_size = 11)
+p_sim_signal_dist <- ggplot(signal_dist_df, aes(x = log1p_count, color = group,
+    fill = group)) +
+    geom_density(alpha = 0.2, linewidth = 0.9) +
+    scale_color_manual(values = sim_group_colors) +
+    scale_fill_manual(values = sim_group_colors) +
+    labs(
+        x = "log1p(count)",
+        y = "Density",
+        title = "Illustrative synthetic signal replicate: count distributions"
+    ) +
+    theme_bw(base_size = 11)
 
-# Gene-level scatter to visualize truth structure in the illustrative signal replicate.
+# Gene-level scatter to visualize truth structure in the illustrative signal
+# replicate.
 signal_gene_df <- data.frame(
-  geneID = gene_ids_signal,
-  median_A = rowMedians(counts_signal[, groups_signal == "A", drop = FALSE]),
-  median_B = rowMedians(counts_signal[, groups_signal == "B", drop = FALSE]),
-  truth = ifelse(gene_ids_signal %in% truth_signal, "true_DE", "null"),
-  stringsAsFactors = FALSE
+    geneID = gene_ids_signal,
+    median_A = rowMedians(counts_signal[, groups_signal == "A", drop = FALSE]),
+    median_B = rowMedians(counts_signal[, groups_signal == "B", drop = FALSE]),
+    truth = ifelse(gene_ids_signal %in% truth_signal, "true_DE", "null"),
+    stringsAsFactors = FALSE
 )
-signal_gene_df$truth <- factor(signal_gene_df$truth, levels = c("null", "true_DE"))
+signal_gene_df$truth <- factor(signal_gene_df$truth, levels = c("null",
+    "true_DE"))
 p_sim_signal_scatter <- ggplot(
-  signal_gene_df,
-  aes(x = log1p(median_A), y = log1p(median_B), color = truth)
+    signal_gene_df,
+    aes(x = log1p(median_A), y = log1p(median_B), color = truth)
 ) +
-  geom_point(alpha = 0.55, size = 1.0) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey30") +
-  scale_color_manual(values = sim_truth_colors) +
-  labs(
-    x = "log1p(median count in group A)",
-    y = "log1p(median count in group B)",
-    color = NULL,
-    title = "Illustrative synthetic signal replicate: gene-level structure"
-  ) +
-  theme_bw(base_size = 11)
+    geom_point(alpha = 0.55, size = 1.0) +
+    geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+        color = "grey30") +
+    scale_color_manual(values = sim_truth_colors) +
+    labs(
+        x = "log1p(median count in group A)",
+        y = "log1p(median count in group B)",
+        color = NULL,
+        title = "Illustrative synthetic signal replicate: gene-level structure"
+    ) +
+    theme_bw(base_size = 11)
 
 p_sim_sample_qc
 p_sim_signal_dist
@@ -1312,185 +1393,195 @@ approximately 2x group A) in every replicate.
 
 ```{r simulation-stress-benchmark}
 sim_threshold <- data.frame(
-  scenario = character(0),
-  rep_id = integer(0),
-  method = character(0),
-  truth_size = integer(0),
-  called = integer(0),
-  true_positive = integer(0),
-  false_positive = integer(0),
-  precision = numeric(0),
-  recall = numeric(0),
-  fpr = numeric(0),
-  fdr = numeric(0),
-  stringsAsFactors = FALSE
+    scenario = character(0),
+    rep_id = integer(0),
+    method = character(0),
+    truth_size = integer(0),
+    called = integer(0),
+    true_positive = integer(0),
+    false_positive = integer(0),
+    precision = numeric(0),
+    recall = numeric(0),
+    fpr = numeric(0),
+    fdr = numeric(0),
+    stringsAsFactors = FALSE
 )
 
 for (scenario in c("signal_plus_outliers", "global_null")) {
-  include_signal <- identical(scenario, "signal_plus_outliers")
-  n_reps <- if (include_signal) n_reps_signal else n_reps_null
-  seed_base <- if (include_signal) 200 else 500
+    include_signal <- identical(scenario, "signal_plus_outliers")
+    n_reps <- if (include_signal) n_reps_signal else n_reps_null
+    seed_base <- if (include_signal) 200 else 500
 
-  for (i in seq_len(n_reps)) {
-    seed <- seed_base + i
-    set.seed(seed)
+    for (i in seq_len(n_reps)) {
+        seed <- seed_base + i
+        set.seed(seed)
 
-    groups <- c(rep("A", n_group_A), rep("B", n_group_B))
-    n_samples <- length(groups)
-    gene_ids <- paste0("gene", seq_len(n_genes))
-    sample_ids <- paste0("s", seq_len(n_samples))
+        groups <- c(rep("A", n_group_A), rep("B", n_group_B))
+        n_samples <- length(groups)
+        gene_ids <- paste0("gene", seq_len(n_genes))
+        sample_ids <- paste0("s", seq_len(n_samples))
 
-    if (include_signal) {
-      de_idx <- sample(seq_len(n_genes), size = max(1L, round(prop_de * n_genes)))
-    } else {
-      de_idx <- integer(0)
-    }
-    truth_genes <- gene_ids[de_idx]
-    truth_size <- length(truth_genes)
-    null_idx <- setdiff(seq_len(n_genes), de_idx)
-    null_size <- length(null_idx)
+        if (include_signal) {
+            de_idx <- sample(seq_len(n_genes), size = max(1L,
+                round(prop_de * n_genes)))
+        } else {
+            de_idx <- integer(0)
+        }
+        truth_genes <- gene_ids[de_idx]
+        truth_size <- length(truth_genes)
+        null_idx <- setdiff(seq_len(n_genes), de_idx)
+        null_size <- length(null_idx)
 
-    base_mu <- rlnorm(n_genes, meanlog = 2.0, sdlog = 0.9)
-    lib_factors <- c(
-      rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
-      2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
-    )
-    effect <- matrix(1, nrow = n_genes, ncol = n_samples)
-    if (include_signal && length(de_idx) > 0) {
-      effect[de_idx, groups == "B"] <- 2^rnorm(
-        length(de_idx),
-        mean = effect_log2_mean,
-        sd = effect_log2_sd
-      )
-    }
-    sample_noise <- matrix(
-      rlnorm(n_genes * n_samples, meanlog = 0, sdlog = 0.35),
-      nrow = n_genes
-    )
-    mu <- outer(base_mu, lib_factors) * effect * sample_noise
-    counts <- matrix(
-      rpois(n_genes * n_samples, lambda = pmax(as.vector(mu), 1e-6)),
-      nrow = n_genes
-    )
-
-    gene_drop <- rbeta(n_genes, shape1 = 1.8, shape2 = 4.2)
-    sample_drop_shift <- ifelse(groups == "A", 0.08, -0.05)
-    drop_prob <- pmin(
-      0.95,
-      pmax(
-        0.01,
-        outer(gene_drop, rep(1, n_samples)) +
-          matrix(sample_drop_shift, nrow = n_genes, ncol = n_samples, byrow = TRUE)
-      )
-    )
-    drops <- matrix(
-      rbinom(n_genes * n_samples, size = 1, prob = as.vector(drop_prob)),
-      nrow = n_genes
-    )
-    counts[drops == 1] <- 0L
-    anchors <- seq_len(min(150, n_genes))
-    counts[anchors, ] <- pmax(counts[anchors, ], 1L)
-    outlier_sample <- sample(which(groups == "B"), size = 1)
-    contam <- sample(null_idx, size = max(1L, round(outlier_frac * length(null_idx))))
-    counts[contam, outlier_sample] <- counts[contam, outlier_sample] * outlier_multiplier
-
-    storage.mode(counts) <- "integer"
-    rownames(counts) <- gene_ids
-    colnames(counts) <- sample_ids
-
-    rec_sim <- SummarizedExperiment(
-      assays = list(genomeCounts = counts),
-      colData = S4Vectors::DataFrame(condition = groups, row.names = sample_ids)
-    )
-
-    rec_de_sim <- recoRdseq.DE(
-      rec_sim,
-      model_design = "~condition",
-      de_methods = c("DESeq2", "edgeR", "wilcoxon"),
-      compare_by = "condition",
-      deseq2_test = "Wald",
-      wilcoxon_exclude_percentile = 75,
-      wilcoxon_n_permutations = 300,
-      wilcoxon_permutation_seed = seed
-    )
-
-    calls_deseq2 <- recoRdseq.filterDEG(
-      rec_de_sim,
-      de_methods = "DESeq2",
-      max_adjusted_p_value = 0.1,
-      min_abs_log2_fold_change = 1
-    )
-    calls_edger <- recoRdseq.filterDEG(
-      rec_de_sim,
-      de_methods = "edgeR",
-      max_adjusted_p_value = 0.1,
-      min_abs_log2_fold_change = 1
-    )
-    calls_wilcox <- recoRdseq.filterDEG(
-      rec_de_sim,
-      de_methods = "wilcoxon",
-      max_adjusted_p_value = 0.1,
-      min_abs_log2_fold_change = 1
-    )
-
-    for (method_name in c("DESeq2", "edgeR", "wilcoxon")) {
-      called_genes <- switch(
-        method_name,
-        DESeq2 = calls_deseq2,
-        edgeR = calls_edger,
-        wilcoxon = calls_wilcox
-      )
-      tp <- if (truth_size > 0) length(intersect(called_genes, truth_genes)) else 0L
-      fp <- if (truth_size > 0) length(setdiff(called_genes, truth_genes)) else length(called_genes)
-      called_n <- length(called_genes)
-
-      sim_threshold <- rbind(
-        sim_threshold,
-        data.frame(
-          scenario = scenario,
-          rep_id = seed,
-          method = method_name,
-          truth_size = truth_size,
-          called = called_n,
-          true_positive = tp,
-          false_positive = fp,
-          precision = ifelse(called_n == 0, NA_real_, tp / called_n),
-          recall = ifelse(truth_size == 0, NA_real_, tp / truth_size),
-          fpr = ifelse(null_size == 0, NA_real_, fp / null_size),
-          fdr = ifelse(called_n == 0, 0, fp / called_n),
-          stringsAsFactors = FALSE
+        base_mu <- rlnorm(n_genes, meanlog = 2.0, sdlog = 0.9)
+        lib_factors <- c(
+            rlnorm(n_group_A, meanlog = 0.1, sdlog = 0.2),
+            2 * rlnorm(n_group_B, meanlog = 0.1, sdlog = 0.2)
         )
-      )
-    }
+        effect <- matrix(1, nrow = n_genes, ncol = n_samples)
+        if (include_signal && length(de_idx) > 0) {
+            effect[de_idx, groups == "B"] <- 2^rnorm(
+                length(de_idx),
+                mean = effect_log2_mean,
+                sd = effect_log2_sd
+            )
+        }
+        sample_noise <- matrix(
+            rlnorm(n_genes * n_samples, meanlog = 0, sdlog = 0.35),
+            nrow = n_genes
+        )
+        mu <- outer(base_mu, lib_factors) * effect * sample_noise
+        counts <- matrix(
+            rpois(n_genes * n_samples, lambda = pmax(as.vector(mu), 1e-6)),
+            nrow = n_genes
+        )
 
-  }
+        gene_drop <- rbeta(n_genes, shape1 = 1.8, shape2 = 4.2)
+        sample_drop_shift <- ifelse(groups == "A", 0.08, -0.05)
+        drop_prob <- pmin(
+            0.95,
+            pmax(
+                0.01,
+                outer(gene_drop, rep(1, n_samples)) +
+                    matrix(sample_drop_shift, nrow = n_genes, ncol = n_samples,
+                        byrow = TRUE)
+            )
+        )
+        drops <- matrix(
+            rbinom(n_genes * n_samples, size = 1, prob = as.vector(drop_prob)),
+            nrow = n_genes
+        )
+        counts[drops == 1] <- 0L
+        anchors <- seq_len(min(150, n_genes))
+        counts[anchors, ] <- pmax(counts[anchors, ], 1L)
+        outlier_sample <- sample(which(groups == "B"), size = 1)
+        contam <- sample(null_idx, size = max(1L,
+            round(outlier_frac * length(null_idx))))
+        counts[contam, outlier_sample] <- counts[contam,
+            outlier_sample] * outlier_multiplier
+
+        storage.mode(counts) <- "integer"
+        rownames(counts) <- gene_ids
+        colnames(counts) <- sample_ids
+
+        rec_sim <- SummarizedExperiment(
+            assays = list(genomeCounts = counts),
+            colData = S4Vectors::DataFrame(condition = groups,
+                row.names = sample_ids)
+        )
+
+        rec_de_sim <- recoRdseq.DE(
+            rec_sim,
+            model_design = "~condition",
+            de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+            compare_by = "condition",
+            deseq2_test = "Wald",
+            wilcoxon_exclude_percentile = 75,
+            wilcoxon_n_permutations = 300,
+            wilcoxon_permutation_seed = seed
+        )
+
+        calls_deseq2 <- recoRdseq.filterDEG(
+            rec_de_sim,
+            de_methods = "DESeq2",
+            max_adjusted_p_value = 0.1,
+            min_abs_log2_fold_change = 1
+        )
+        calls_edger <- recoRdseq.filterDEG(
+            rec_de_sim,
+            de_methods = "edgeR",
+            max_adjusted_p_value = 0.1,
+            min_abs_log2_fold_change = 1
+        )
+        calls_wilcox <- recoRdseq.filterDEG(
+            rec_de_sim,
+            de_methods = "wilcoxon",
+            max_adjusted_p_value = 0.1,
+            min_abs_log2_fold_change = 1
+        )
+
+        for (method_name in c("DESeq2", "edgeR", "wilcoxon")) {
+            called_genes <- switch(method_name,
+                DESeq2 = calls_deseq2,
+                edgeR = calls_edger,
+                wilcoxon = calls_wilcox
+            )
+            tp <- if (truth_size > 0) length(intersect(called_genes,
+                truth_genes)) else 0L
+            fp <- if (truth_size > 0) length(setdiff(called_genes,
+                truth_genes)) else length(called_genes)
+            called_n <- length(called_genes)
+
+            sim_threshold <- rbind(
+                sim_threshold,
+                data.frame(
+                    scenario = scenario,
+                    rep_id = seed,
+                    method = method_name,
+                    truth_size = truth_size,
+                    called = called_n,
+                    true_positive = tp,
+                    false_positive = fp,
+                    precision = ifelse(called_n == 0, NA_real_, tp / called_n),
+                    recall = ifelse(truth_size == 0, NA_real_, tp / truth_size),
+                    fpr = ifelse(null_size == 0, NA_real_, fp / null_size),
+                    fdr = ifelse(called_n == 0, 0, fp / called_n),
+                    stringsAsFactors = FALSE
+                )
+            )
+        }
+    }
 }
 
 signal_threshold <- sim_threshold[sim_threshold$scenario == "signal_plus_outliers", , drop = FALSE]
-null_threshold <- sim_threshold[sim_threshold$scenario == "global_null", , drop = FALSE]
+null_threshold <- sim_threshold[sim_threshold$scenario == "global_null", ,
+    drop = FALSE]
 
 signal_summary <- aggregate(
-  cbind(called, true_positive, false_positive, precision, recall, fpr, fdr) ~ method,
-  signal_threshold,
-  median,
-  na.rm = TRUE
+    cbind(called, true_positive, false_positive, precision, recall, fpr,
+        fdr) ~ method,
+    signal_threshold,
+    median,
+    na.rm = TRUE
 )
-signal_summary <- signal_summary[order(signal_summary$fpr, -signal_summary$recall), , drop = FALSE]
+signal_summary <- signal_summary[order(signal_summary$fpr,
+    -signal_summary$recall), , drop = FALSE]
 
-null_summary <- aggregate(false_positive ~ method, null_threshold, median, na.rm = TRUE)
+null_summary <- aggregate(false_positive ~ method, null_threshold, median,
+    na.rm = TRUE)
 colnames(null_summary)[colnames(null_summary) == "false_positive"] <- "median_false_positives"
-null_summary <- null_summary[order(null_summary$median_false_positives), , drop = FALSE]
+null_summary <- null_summary[order(null_summary$median_false_positives), ,
+    drop = FALSE]
 
 knitr::kable(
-  signal_summary,
-  digits = 3,
-  caption = "Simulation stress test (signal + outliers): median performance across replicates (padj < 0.1, |logFC| >= 1)"
+    signal_summary,
+    digits = 3,
+    caption = "Simulation stress test (signal + outliers): median performance across replicates (padj < 0.1, |logFC| >= 1)"
 )
 
 knitr::kable(
-  null_summary,
-  digits = 3,
-  caption = "Simulation stress test (global null): median false positives (all calls are false positives)"
+    null_summary,
+    digits = 3,
+    caption = "Simulation stress test (global null): median false positives (all calls are false positives)"
 )
 ```
 
@@ -1503,49 +1594,48 @@ false-positive burden under the global null.
 
 ```{r simulation-stress-plots}
 signal_roc_df <- signal_threshold[
-  is.finite(signal_threshold$fpr) & is.finite(signal_threshold$recall),
-  ,
-  drop = FALSE
+    is.finite(signal_threshold$fpr) & is.finite(signal_threshold$recall), ,
+    drop = FALSE
 ]
 signal_summary_roc <- signal_summary[
-  is.finite(signal_summary$fpr) & is.finite(signal_summary$recall),
-  ,
-  drop = FALSE
+    is.finite(signal_summary$fpr) & is.finite(signal_summary$recall), ,
+    drop = FALSE
 ]
 
 p_sim_signal_roc <- ggplot(
-  signal_roc_df,
-  aes(x = fpr, y = recall, color = method)
+    signal_roc_df,
+    aes(x = fpr, y = recall, color = method)
 ) +
-  geom_point(alpha = 0.7, size = 2) +
-  geom_point(
-    data = signal_summary_roc,
-    aes(x = fpr, y = recall, color = method),
-    size = 4,
-    shape = 18
-  ) +
-  labs(
-    x = "False positive rate",
-    y = "True positive rate",
-    color = "Method",
-    title = "Simulation stress test (signal + outliers): ROC (TPR vs FPR)"
-  ) +
-  scale_color_manual(values = sim_method_colors) +
-  theme_bw(base_size = 11)
+    geom_point(alpha = 0.7, size = 2) +
+    geom_point(
+        data = signal_summary_roc,
+        aes(x = fpr, y = recall, color = method),
+        size = 4,
+        shape = 18
+    ) +
+    labs(
+        x = "False positive rate",
+        y = "True positive rate",
+        color = "Method",
+        title = "Simulation stress test (signal + outliers): ROC (TPR vs FPR)"
+    ) +
+    scale_color_manual(values = sim_method_colors) +
+    theme_bw(base_size = 11)
 
 p_sim_null_fp <- ggplot(
-  null_threshold,
-  aes(x = method, y = false_positive, fill = method)
+    null_threshold,
+    aes(x = method, y = false_positive, fill = method)
 ) +
-  geom_boxplot(alpha = 0.9, width = 0.65, outlier.shape = 16, outlier.size = 1.8) +
-  labs(
-    x = NULL,
-    y = "False positives",
-    title = "Simulation stress test (global null): false positives"
-  ) +
-  scale_fill_manual(values = sim_method_colors) +
-  theme_bw(base_size = 11) +
-  theme(legend.position = "none")
+    geom_boxplot(alpha = 0.9, width = 0.65, outlier.shape = 16,
+        outlier.size = 1.8) +
+    labs(
+        x = NULL,
+        y = "False positives",
+        title = "Simulation stress test (global null): false positives"
+    ) +
+    scale_fill_manual(values = sim_method_colors) +
+    theme_bw(base_size = 11) +
+    theme(legend.position = "none")
 
 p_sim_signal_roc
 p_sim_null_fp
@@ -1568,190 +1658,199 @@ n_reps_sensitivity <- 3
 n_genes_sensitivity <- 800
 
 sensitivity_results <- data.frame(
-  n_per_group = integer(0),
-  rep_id = integer(0),
-  method = character(0),
-  truth_size = integer(0),
-  called = integer(0),
-  tp = integer(0),
-  fp = integer(0),
-  tpr = numeric(0),
-  fpr = numeric(0),
-  stringsAsFactors = FALSE
+    n_per_group = integer(0),
+    rep_id = integer(0),
+    method = character(0),
+    truth_size = integer(0),
+    called = integer(0),
+    tp = integer(0),
+    fp = integer(0),
+    tpr = numeric(0),
+    fpr = numeric(0),
+    stringsAsFactors = FALSE
 )
 
 for (n_cur in n_grid) {
-  for (rep_i in seq_len(n_reps_sensitivity)) {
-    seed <- 8000 + 100 * n_cur + rep_i
-    set.seed(seed)
+    for (rep_i in seq_len(n_reps_sensitivity)) {
+        seed <- 8000 + 100 * n_cur + rep_i
+        set.seed(seed)
 
-    groups <- c(rep("A", n_cur), rep("B", n_cur))
-    n_samples <- length(groups)
-    gene_ids <- paste0("gene", seq_len(n_genes_sensitivity))
-    sample_ids <- paste0("s", seq_len(n_samples))
+        groups <- c(rep("A", n_cur), rep("B", n_cur))
+        n_samples <- length(groups)
+        gene_ids <- paste0("gene", seq_len(n_genes_sensitivity))
+        sample_ids <- paste0("s", seq_len(n_samples))
 
-    de_idx <- sample(seq_len(n_genes_sensitivity), size = max(1L, round(prop_de * n_genes_sensitivity)))
-    truth_genes <- gene_ids[de_idx]
-    truth_size <- length(truth_genes)
-    null_size <- n_genes_sensitivity - truth_size
-    null_idx <- setdiff(seq_len(n_genes_sensitivity), de_idx)
+        de_idx <- sample(seq_len(n_genes_sensitivity), size = max(1L,
+            round(prop_de * n_genes_sensitivity)))
+        truth_genes <- gene_ids[de_idx]
+        truth_size <- length(truth_genes)
+        null_size <- n_genes_sensitivity - truth_size
+        null_idx <- setdiff(seq_len(n_genes_sensitivity), de_idx)
 
-    base_mu <- rlnorm(n_genes_sensitivity, meanlog = 2.0, sdlog = 0.9)
-    lib_factors <- c(
-      rlnorm(n_cur, meanlog = 0.1, sdlog = 0.2),
-      2 * rlnorm(n_cur, meanlog = 0.1, sdlog = 0.2)
-    )
-    effect <- matrix(1, nrow = n_genes_sensitivity, ncol = n_samples)
-    effect[de_idx, groups == "B"] <- 2^rnorm(length(de_idx), mean = effect_log2_mean, sd = effect_log2_sd)
-
-    sample_noise <- matrix(
-      rlnorm(n_genes_sensitivity * n_samples, meanlog = 0, sdlog = 0.35),
-      nrow = n_genes_sensitivity
-    )
-    mu <- outer(base_mu, lib_factors) * effect * sample_noise
-    counts <- matrix(
-      rpois(n_genes_sensitivity * n_samples, lambda = pmax(as.vector(mu), 1e-6)),
-      nrow = n_genes_sensitivity
-    )
-
-    gene_drop <- rbeta(n_genes_sensitivity, shape1 = 1.8, shape2 = 4.2)
-    sample_drop_shift <- ifelse(groups == "A", 0.08, -0.05)
-    drop_prob <- pmin(
-      0.95,
-      pmax(
-        0.01,
-        outer(gene_drop, rep(1, n_samples)) +
-          matrix(sample_drop_shift, nrow = n_genes_sensitivity, ncol = n_samples, byrow = TRUE)
-      )
-    )
-    drops <- matrix(
-      rbinom(n_genes_sensitivity * n_samples, size = 1, prob = as.vector(drop_prob)),
-      nrow = n_genes_sensitivity
-    )
-    counts[drops == 1] <- 0L
-
-    anchors <- seq_len(min(120, n_genes_sensitivity))
-    counts[anchors, ] <- pmax(counts[anchors, ], 1L)
-
-    outlier_sample <- sample(which(groups == "B"), size = 1)
-    contam <- sample(null_idx, size = max(1L, round(outlier_frac * length(null_idx))))
-    counts[contam, outlier_sample] <- counts[contam, outlier_sample] * outlier_multiplier
-
-    storage.mode(counts) <- "integer"
-    rownames(counts) <- gene_ids
-    colnames(counts) <- sample_ids
-
-    rec_sim <- SummarizedExperiment(
-      assays = list(genomeCounts = counts),
-      colData = S4Vectors::DataFrame(condition = groups, row.names = sample_ids)
-    )
-
-    rec_de_sim <- recoRdseq.DE(
-      rec_sim,
-      model_design = "~condition",
-      de_methods = c("DESeq2", "edgeR", "wilcoxon"),
-      compare_by = "condition",
-      deseq2_test = "Wald",
-      wilcoxon_exclude_percentile = 75,
-      wilcoxon_n_permutations = 200,
-      wilcoxon_permutation_seed = seed
-    )
-
-    calls_by_method <- list(
-      DESeq2 = recoRdseq.filterDEG(
-        rec_de_sim,
-        de_methods = "DESeq2",
-        max_adjusted_p_value = 0.1,
-        min_abs_log2_fold_change = 1
-      ),
-      edgeR = recoRdseq.filterDEG(
-        rec_de_sim,
-        de_methods = "edgeR",
-        max_adjusted_p_value = 0.1,
-        min_abs_log2_fold_change = 1
-      ),
-      wilcoxon = recoRdseq.filterDEG(
-        rec_de_sim,
-        de_methods = "wilcoxon",
-        max_adjusted_p_value = 0.1,
-        min_abs_log2_fold_change = 1
-      )
-    )
-
-    for (method_name in names(calls_by_method)) {
-      called_genes <- calls_by_method[[method_name]]
-
-      tp <- length(intersect(called_genes, truth_genes))
-      fp <- length(setdiff(called_genes, truth_genes))
-      called_n <- length(called_genes)
-
-      sensitivity_results <- rbind(
-        sensitivity_results,
-        data.frame(
-          n_per_group = n_cur,
-          rep_id = seed,
-          method = method_name,
-          truth_size = truth_size,
-          called = called_n,
-          tp = tp,
-          fp = fp,
-          tpr = ifelse(truth_size == 0, NA_real_, tp / truth_size),
-          fpr = ifelse(null_size == 0, NA_real_, fp / null_size),
-          stringsAsFactors = FALSE
+        base_mu <- rlnorm(n_genes_sensitivity, meanlog = 2.0, sdlog = 0.9)
+        lib_factors <- c(
+            rlnorm(n_cur, meanlog = 0.1, sdlog = 0.2),
+            2 * rlnorm(n_cur, meanlog = 0.1, sdlog = 0.2)
         )
-      )
+        effect <- matrix(1, nrow = n_genes_sensitivity, ncol = n_samples)
+        effect[de_idx, groups == "B"] <- 2^rnorm(length(de_idx),
+            mean = effect_log2_mean, sd = effect_log2_sd)
+
+        sample_noise <- matrix(
+            rlnorm(n_genes_sensitivity * n_samples, meanlog = 0, sdlog = 0.35),
+            nrow = n_genes_sensitivity
+        )
+        mu <- outer(base_mu, lib_factors) * effect * sample_noise
+        counts <- matrix(
+            rpois(n_genes_sensitivity * n_samples, lambda = pmax(as.vector(mu),
+                1e-6)),
+            nrow = n_genes_sensitivity
+        )
+
+        gene_drop <- rbeta(n_genes_sensitivity, shape1 = 1.8, shape2 = 4.2)
+        sample_drop_shift <- ifelse(groups == "A", 0.08, -0.05)
+        drop_prob <- pmin(
+            0.95,
+            pmax(
+                0.01,
+                outer(gene_drop, rep(1, n_samples)) +
+                    matrix(sample_drop_shift, nrow = n_genes_sensitivity,
+                        ncol = n_samples, byrow = TRUE)
+            )
+        )
+        drops <- matrix(
+            rbinom(n_genes_sensitivity * n_samples, size = 1,
+                prob = as.vector(drop_prob)),
+            nrow = n_genes_sensitivity
+        )
+        counts[drops == 1] <- 0L
+
+        anchors <- seq_len(min(120, n_genes_sensitivity))
+        counts[anchors, ] <- pmax(counts[anchors, ], 1L)
+
+        outlier_sample <- sample(which(groups == "B"), size = 1)
+        contam <- sample(null_idx, size = max(1L,
+            round(outlier_frac * length(null_idx))))
+        counts[contam, outlier_sample] <- counts[contam,
+            outlier_sample] * outlier_multiplier
+
+        storage.mode(counts) <- "integer"
+        rownames(counts) <- gene_ids
+        colnames(counts) <- sample_ids
+
+        rec_sim <- SummarizedExperiment(
+            assays = list(genomeCounts = counts),
+            colData = S4Vectors::DataFrame(condition = groups,
+                row.names = sample_ids)
+        )
+
+        rec_de_sim <- recoRdseq.DE(
+            rec_sim,
+            model_design = "~condition",
+            de_methods = c("DESeq2", "edgeR", "wilcoxon"),
+            compare_by = "condition",
+            deseq2_test = "Wald",
+            wilcoxon_exclude_percentile = 75,
+            wilcoxon_n_permutations = 200,
+            wilcoxon_permutation_seed = seed
+        )
+
+        calls_by_method <- list(
+            DESeq2 = recoRdseq.filterDEG(
+                rec_de_sim,
+                de_methods = "DESeq2",
+                max_adjusted_p_value = 0.1,
+                min_abs_log2_fold_change = 1
+            ),
+            edgeR = recoRdseq.filterDEG(
+                rec_de_sim,
+                de_methods = "edgeR",
+                max_adjusted_p_value = 0.1,
+                min_abs_log2_fold_change = 1
+            ),
+            wilcoxon = recoRdseq.filterDEG(
+                rec_de_sim,
+                de_methods = "wilcoxon",
+                max_adjusted_p_value = 0.1,
+                min_abs_log2_fold_change = 1
+            )
+        )
+
+        for (method_name in names(calls_by_method)) {
+            called_genes <- calls_by_method[[method_name]]
+
+            tp <- length(intersect(called_genes, truth_genes))
+            fp <- length(setdiff(called_genes, truth_genes))
+            called_n <- length(called_genes)
+
+            sensitivity_results <- rbind(
+                sensitivity_results,
+                data.frame(
+                    n_per_group = n_cur,
+                    rep_id = seed,
+                    method = method_name,
+                    truth_size = truth_size,
+                    called = called_n,
+                    tp = tp,
+                    fp = fp,
+                    tpr = ifelse(truth_size == 0, NA_real_, tp / truth_size),
+                    fpr = ifelse(null_size == 0, NA_real_, fp / null_size),
+                    stringsAsFactors = FALSE
+                )
+            )
+        }
     }
-  }
 }
 
 sensitivity_summary <- aggregate(
-  cbind(tpr, fpr, tp, fp, called) ~ n_per_group + method,
-  sensitivity_results,
-  median,
-  na.rm = TRUE
+    cbind(tpr, fpr, tp, fp, called) ~ n_per_group + method,
+    sensitivity_results,
+    median,
+    na.rm = TRUE
 )
 sensitivity_summary <- sensitivity_summary[order(sensitivity_summary$n_per_group, sensitivity_summary$method), , drop = FALSE]
 
 knitr::kable(
-  sensitivity_summary,
-  digits = 4,
-  caption = "Sensitivity analysis by per-group sample size: median threshold-based TPR and FPR (padj < 0.1, |logFC| >= 1)"
+    sensitivity_summary,
+    digits = 4,
+    caption = "Sensitivity analysis by per-group sample size: median threshold-based TPR and FPR (padj < 0.1, |logFC| >= 1)"
 )
 
 sensitivity_plot_df <- rbind(
-  data.frame(
-    n_per_group = sensitivity_results$n_per_group,
-    method = sensitivity_results$method,
-    metric = "TPR",
-    rate = sensitivity_results$tpr,
-    stringsAsFactors = FALSE
-  ),
-  data.frame(
-    n_per_group = sensitivity_results$n_per_group,
-    method = sensitivity_results$method,
-    metric = "FPR",
-    rate = sensitivity_results$fpr,
-    stringsAsFactors = FALSE
-  )
+    data.frame(
+        n_per_group = sensitivity_results$n_per_group,
+        method = sensitivity_results$method,
+        metric = "TPR",
+        rate = sensitivity_results$tpr,
+        stringsAsFactors = FALSE
+    ),
+    data.frame(
+        n_per_group = sensitivity_results$n_per_group,
+        method = sensitivity_results$method,
+        metric = "FPR",
+        rate = sensitivity_results$fpr,
+        stringsAsFactors = FALSE
+    )
 )
 
 p_sim_sensitivity <- ggplot(
-  sensitivity_plot_df,
-  aes(x = n_per_group, y = rate, color = method)
+    sensitivity_plot_df,
+    aes(x = n_per_group, y = rate, color = method)
 ) +
-  geom_point(alpha = 0.45, size = 1.8, position = position_jitter(width = 0.6, height = 0)) +
-  stat_summary(fun = median, geom = "line", linewidth = 1.0) +
-  stat_summary(fun = median, geom = "point", size = 2.8) +
-  facet_wrap(~metric, scales = "free_y") +
-  scale_x_continuous(breaks = n_grid) +
-  scale_color_manual(values = sim_method_colors) +
-  labs(
-    x = "Samples per group (n)",
-    y = "Rate",
-    color = "Method",
-    title = "Sample-size sensitivity of threshold-based calls (signal simulations)"
-  ) +
-  theme_bw(base_size = 11)
+    geom_point(alpha = 0.45, size = 1.8, position = position_jitter(width = 0.6,
+        height = 0)) +
+    stat_summary(fun = median, geom = "line", linewidth = 1.0) +
+    stat_summary(fun = median, geom = "point", size = 2.8) +
+    facet_wrap(~metric, scales = "free_y") +
+    scale_x_continuous(breaks = n_grid) +
+    scale_color_manual(values = sim_method_colors) +
+    labs(
+        x = "Samples per group (n)",
+        y = "Rate",
+        color = "Method",
+        title = "Sample-size sensitivity of threshold-based calls (signal simulations)"
+    ) +
+    theme_bw(base_size = 11)
 
 p_sim_sensitivity
 ```
@@ -1767,26 +1866,28 @@ judged by both error control and ranking quality, not only raw call counts.
 out_dir <- file.path(tempdir(), "recordseq_vignette_outputs")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-recoRdseq.saveDEG(rec_de, file.path(out_dir, "DE_full_with_flag.csv"), file_format = "csv")
-recoRdseq.saveDEG(deg_hits, file.path(out_dir, "DE_hits.txt"), file_format = "txt")
+recoRdseq.saveDEG(rec_de, file.path(out_dir, "DE_full_with_flag.csv"),
+    file_format = "csv")
+recoRdseq.saveDEG(deg_hits, file.path(out_dir, "DE_hits.txt"),
+    file_format = "txt")
 
 recoRdseq.savePlots(
-  list(
-    genomecounts_summary = p_genomecounts_summary,
-    features = p_features,
-    volcano = p_volcano,
-    heatmap = p_heatmap,
-    downsample_eval = p_eval,
-    downsample_roc = p_eval_roc,
-    sim_sample_qc = p_sim_sample_qc,
-    sim_signal_dist = p_sim_signal_dist,
-    sim_signal_scatter = p_sim_signal_scatter,
-    sim_signal_roc = p_sim_signal_roc,
-    sim_null_fp = p_sim_null_fp,
-    sim_sample_size_sensitivity = p_sim_sensitivity
-  ),
-  output_dir = out_dir,
-  filename_prefix = "recordseq"
+    list(
+        genomecounts_summary = p_genomecounts_summary,
+        features = p_features,
+        volcano = p_volcano,
+        heatmap = p_heatmap,
+        downsample_eval = p_eval,
+        downsample_roc = p_eval_roc,
+        sim_sample_qc = p_sim_sample_qc,
+        sim_signal_dist = p_sim_signal_dist,
+        sim_signal_scatter = p_sim_signal_scatter,
+        sim_signal_roc = p_sim_signal_roc,
+        sim_null_fp = p_sim_null_fp,
+        sim_sample_size_sensitivity = p_sim_sensitivity
+    ),
+    output_dir = out_dir,
+    filename_prefix = "recordseq"
 )
 
 cat("Saved outputs to:", out_dir, "\n")

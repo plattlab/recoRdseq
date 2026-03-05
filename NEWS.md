@@ -1,6 +1,6 @@
 # News
 
-## recoRdseq (development)
+## recoRdseq 0.99.0
 
 ### Bug fixes and improvements
 

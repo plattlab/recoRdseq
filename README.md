@@ -77,10 +77,10 @@ Key assays and stored results:
   - `genomeCounts`: raw genome/spacer counts (required)
   - `normCounts`: normalized/transformed counts (added by `recoRdseq.transform()`)
   - `plasmidCounts`: optional (added by `recoRdseq.input()` when provided; also stored in
-    `S4Vectors::metadata(rec)$plasmidCounts`, and added as an assay only when its feature rows match `genomeCounts`)
-- preprocessing/QC decisions are stored in `S4Vectors::metadata(rec)` (for example `outliers`,
+    `metadata(rec)$plasmidCounts`, and added as an assay only when its feature rows match `genomeCounts`)
+- preprocessing/QC decisions are stored in `metadata(rec)` (for example `outliers`,
   `outlier_group_by`, and `outlier_detection`)
-- DE result tables are stored in `S4Vectors::metadata(rec)` (always) and in `rowData(rec)` when possible under:
+- DE result tables are stored in `metadata(rec)` (always) and in `rowData(rec)` when possible under:
   - `DESeq2_results`
   - `edgeR_results`
   - `wilcoxon_results`
@@ -155,7 +155,7 @@ rec_de <- recoRdseq.DE(
 )
 
 # Inspect per-method result tables
-head(S4Vectors::metadata(rec_de)$wilcoxon_results)
+head(metadata(rec_de)$wilcoxon_results)
 
 # 5) DEG filtering (default combine: intersection)
 deg <- recoRdseq.filterDEG(
@@ -433,7 +433,7 @@ the implementation enumerates all possibilities exactly; otherwise it samples sh
 This can be inspected via attributes on the Wilcoxon results table, for example:
 
 ```r
-wilcoxon_results <- S4Vectors::metadata(rec_de)$wilcoxon_results
+wilcoxon_results <- metadata(rec_de)$wilcoxon_results
 attr(wilcoxon_results, "wilcoxon_permutation_mode")
 attr(wilcoxon_results, "wilcoxon_permutations_used")
 ```
